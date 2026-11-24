@@ -1,0 +1,141 @@
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+
+export const root = fileURLToPath(new URL('../', import.meta.url));
+export const pack = resolve(root, process.env.CBI_PACKAGE || 'cbi-agent-v1/cbi-agent-v1');
+export const model = process.env.OPENAI_MODEL || 'gpt-5.4-mini-2026-03-17';
+const read = path => readFileSync(path, 'utf8');
+const digest = text => createHash('sha256').update(text).digest('hex');
+const modes = [
+  ['부분 수정', /부분|만\s*(?:고|수정|바꿔)|확정|보류/, ['04','08','09']],
+  ['질문 흐름', /질문.{0,12}(흐름|순서|연결|설계|배열)|다음 질문|질문을 배열/, ['03','05','06']],
+  ['컨설팅', /컨설팅|진단|실험|기존안|설계안.{0,8}검토/, ['08','06','07']],
+  ['개념 설계', /일반화|렌즈|핵심\s*아이디어/, ['02','04','10']],
+  ['방향 탐색', /교육과정|성취기준|방향|단원/, ['03','04','10']]
+];
+export const modeNames = modes.map(m => m[0]);
+const caseTags = [
+  /감염|습관|예방/, /기후|온실|공존을 위한/, /마음|짐작|인물|텍스트/, /생태계|먹이 관계/,
+  /에너지|자원|발전소/, /정체성|조형|미술/, /방언|표준어/, /실험|결과 기록/
+];
+
+export function blank(title) {
+  return {title, meta:{subject:'',grade:''}, teacherSources:[], items:{}, proposals:[], history:[], turns:[]};
+}
+export function validKey(key) {
+  return typeof key === 'string' && /^[가-힣A-Za-z0-9_-]{1,30}$/u.test(key) && !Object.hasOwn(Object.prototype,key);
+}
+export function targetOf(request, explicit) {
+  if (explicit) return explicit;
+  const match=request.match(/(?:일반화\s*(\d+)|질문\s*(\d+)|\b([GQ]\d+))\s*(?:번\s*)?(?:문장\s*)?(?:만|만을)/i);
+  if (!match) return null;
+  return match[1] ? 'G'+match[1] : match[2] ? 'Q'+match[2] : match[3].toUpperCase();
+}
+function official(meta,request) {
+  const file=join(process.env.CBI_DATA_DIR || join(root,'.cbi-local'),'curriculum.json');
+  if (!existsSync(file) || !meta.subject || !meta.grade) return [];
+  const records=JSON.parse(read(file));
+  const terms=request.match(/[가-힣A-Za-z0-9-]{2,}/g)||[];
+  return records.filter(x=>x.verified===true && x.subject===meta.subject && x.grade===meta.grade &&
+    ['title','location','text','edition'].every(k=>typeof x[k]==='string' && x[k].trim()))
+    .map(record=>({record,score:terms.filter(term=>(record.title+record.text).includes(term)).length}))
+    .sort((a,b)=>b.score-a.score).slice(0,4).map(entry=>entry.record);
+}
+export function prepare(unit, request, options={}) {
+  const editTarget=targetOf(request,options.target);
+  const last=unit.turns.at(-1);
+  const forced=options.mode || (editTarget ? '부분 수정' : /설계\s*방향|방향\s*탐색/.test(request)?'방향 탐색':null);
+  const mode=modes.find(m=>m[0]===forced) || modes.find(m=>m[1].test(request)) ||
+    modes.find(m=>m[0]===last?.mode) || modes.at(-1);
+  const context={
+    unit:unit.title, meta:unit.meta, teacherSources:unit.teacherSources, officialSources:official(unit.meta,request),
+    confirmed:unit.items, pending:unit.proposals.filter(p=>['검토 중','보류'].includes(p.status)),
+    recent:unit.turns.slice(-4).map(t=>({request:t.request,answer:t.answer})), editTarget, request
+  };
+  const sources=[];
+  function include(relative){
+    const content=read(join(pack,relative));
+    sources.push({file:relative,hash:digest(content),content});
+  }
+  let instructions='교사의 현재 단원 수업 설계 요청에 한국어로 답하고 필요한 경우 변경 후보를 제안한다.';
+  if (!options.baseline) {
+    instructions += '\n'+read(join(pack,'runtime/system-prompt.md'))+'\n'+read(join(root,'agent/teaching.md'));
+    const knowledge=readdirSync(join(pack,'knowledge'));
+    for(const id of mode[2]) include('knowledge/'+knowledge.find(f=>f.startsWith(id+'_')));
+    const cases=readdirSync(join(pack,'cases')).filter(f=>/^0[1-8]_.*\.md$/.test(f)).sort();
+    const clues=[request, unit.title+' '+unit.meta.subject, last?.request || '',unit.teacherSources.map(s=>s.text).join(' ')];
+    const ranked=cases.map(f=>({f,rank:clues.reduce((n,c,i)=>n+(caseTags[Number(f.slice(0,2))-1].test(c)?[8,4,2,1][i]:0),0)}));
+    for(const {f} of ranked.filter(x=>x.rank>0).sort((a,b)=>b.rank-a.rank).slice(0,2)) include('cases/'+f);
+  }
+  const format={type:'json_schema',name:'consultation',strict:true,schema:{
+    type:'object',additionalProperties:false,required:['answer','proposals'],properties:{
+      answer:{type:'string'},proposals:{type:'array',items:{type:'object',additionalProperties:false,
+        required:['key','text','links'],properties:{key:{type:'string'},text:{type:'string'},links:{type:'array',items:{type:'string'}}}}}
+    }
+  }};
+  const body={model,store:false,max_output_tokens:3000,instructions,
+    input:JSON.stringify({context,references:sources}),text:{format}};
+  if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
+  return {body,mode:mode[0],editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],
+    origin:options.baseline?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
+    sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
+    payloadHash:digest(JSON.stringify(body))}};
+}
+export async function callModel(body) {
+  if (!process.env.OPENAI_API_KEY) throw Error('OPENAI_API_KEY 설정이 필요합니다.');
+  const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',
+    headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
+  if (!response.ok) throw Error('OpenAI HTTP '+response.status+' · 인증·사용 한도·모델 접근 권한을 확인하세요.');
+  const raw=await response.json();
+  if(raw.status!=='completed') throw Error('응답 미완료. 단원 변경은 반영되지 않았습니다.');
+  const output=raw.output.flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('');
+  if (!output) throw Error('사용 가능한 모델 출력이 없습니다.');
+  return {result:JSON.parse(output),usage:raw.usage,actualModel:raw.model};
+}
+export async function consult(unit,request,options={},provider=callModel) {
+  if(!request.trim() || request.length>12000) throw Error('요청은 1~12000자로 입력하세요.');
+  const prepared=prepare(unit,request,options);
+  const start=Date.now();
+  const {result,usage,actualModel}=await provider(prepared.body);
+  if(typeof result?.answer!=='string' || !result.answer.trim() || !Array.isArray(result.proposals)) throw Error('응답 형식 오류');
+  const codes=JSON.stringify(result).match(/\d{1,2}[가-힣]{1,8}\d{2}-\d{2}/g)||[];
+  const verified=JSON.parse(prepared.body.input).context.officialSources;
+  if(codes.some(code=>!verified.some(s=>s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
+  const candidates=result.proposals.filter(p=>!prepared.editTarget || p.key===prepared.editTarget);
+  if(candidates.some(p=>!validKey(p.key)||typeof p.text!=='string'||!p.text.trim()||!Array.isArray(p.links)||!p.links.every(validKey))) throw Error('제안 형식 오류');
+  const draft=structuredClone(unit);
+  for(const p of candidates) draft.proposals.push({id:draft.proposals.length+1,key:p.key,text:p.text,links:p.links,
+    version:draft.items[p.key]?.version||0,status:'검토 중'});
+  draft.turns.push({request,answer:result.answer,mode:prepared.mode,trace:{...prepared.trace,actualModel,usage,ms:Date.now()-start}});
+  return draft;
+}
+export function confirm(unit,key,text,links=[]) {
+  if(!validKey(key)||typeof text!=='string'||!text.trim()) throw Error('항목명과 확정 원문이 필요합니다.');
+  const previous=unit.items[key]||null;
+  const current={text,links,version:(previous?.version||0)+1};
+  unit.items[key]=current;
+  unit.history.push({at:new Date().toISOString(),key,previous,current});
+}
+// Only an unambiguous decision about one existing proposal may skip model inference.
+export function teacherDecision(unit,request) {
+  const match=request.trim().match(/^(?:그\s*(?:추천문|제안|문장)(?:을|를)?\s*(?:그대로\s*)?)?([GQ]\d+)(?:을|를|로|는|은)?\s*(?:이대로\s*|그대로\s*)?(확정|채택|보류)(?:해\s*(?:줘|주세요)|하자|할게요?)?[.!。]?$/i);
+  if(!match) return null;
+  const key=match[1].toUpperCase();
+  const candidates=unit.proposals.filter(p=>p.key===key && ['검토 중','보류'].includes(p.status) && p.version===(unit.items[key]?.version||0));
+  if(candidates.length!==1) throw Error('현재 제안이 하나로 특정되지 않습니다. /show 후 /accept 번호 또는 /set 항목 원문을 사용하세요.');
+  const next=structuredClone(unit);
+  decide(next,candidates[0].id,match[2]==='보류'?'hold':'accept');
+  return next;
+}
+export function decide(unit,id,action) {
+  const p=unit.proposals.find(p=>p.id===Number(id));
+  if(!p || !['검토 중','보류'].includes(p.status)) throw Error('검토 가능한 제안 번호를 확인하세요.');
+  if(action==='hold'){p.status='보류';return;}
+  if(action!=='accept') throw Error('알 수 없는 결정');
+  if((unit.items[p.key]?.version||0)!==p.version) throw Error('제안 이후 원문이 바뀌었습니다. 최신 문장으로 다시 검토하세요.');
+  confirm(unit,p.key,p.text,p.links);
+  p.status='채택';
+}
