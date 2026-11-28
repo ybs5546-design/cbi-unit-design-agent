@@ -81,7 +81,7 @@ try{
           store.save(name,rev,decision);display({확정:decision.items,제안:decision.proposals});
         }else if(!live||cmd==='/preview'){
           const prepared=prepare(unit,request,{target,mode});
-          display({무료점검:true,실제호출:false,의도:prepared.mode,범위:prepared.editTarget,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
+          display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
         } else{
           const next=await consult(unit,request,{target,mode});
           store.save(name,rev,next);

@@ -2,7 +2,7 @@
 import {readFileSync,mkdirSync,appendFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomInt} from 'node:crypto';
-import {blank,confirm,consult,prepare,pack,root} from '../agent/core.mjs';
+import {blank,confirm,consult,prepare,callModel,pack,root} from '../agent/core.mjs';
 const rows=readFileSync(join(pack,'evals/test-cases.md'),'utf8').split(/\r?\n/).map(line=>line.match(/^\| (T\d\d) \| ([^|]+) \|/)).filter(Boolean);
 if(rows.length!==10) throw Error('평가 입력 10개를 확인하세요.');
 const material={
@@ -17,42 +17,56 @@ const material={
  T09:'초등 역사, 세 시대의 생활 변화, 3차시. 확정된 렌즈는 없다.',
  T10:'기존 과제는 발전소 하나를 선택한 뒤 날씨가 달라지면 답을 바꾸었는지만 채점한다.'
 };
-const args=process.argv.slice(2),live=args.includes('--live');
-const selected=args.filter(x=>x!=='--live');
-if(selected.some(id=>!rows.some(r=>r[1]===id))) throw Error('T01~T10 중 선택하세요.');
-const folder=join(root,'.cbi-local','eval-'+Date.now());
+const args=process.argv.slice(2);
+const live=args.includes('--live');
+const conditions=args.filter(a=>a.startsWith('--condition=')).map(a=>a.slice('--condition='.length));
+if(conditions.length>1 || conditions.some(c=>!['A','B','C'].includes(c))) throw Error('하나의 --condition=A, B 또는 C를 지정하세요.');
+const ids=args.filter(a=>a!=='--live' && !a.startsWith('--condition='));
+if(ids.some(id=>!rows.some(r=>r[1]===id))) throw Error('T01~T10 중 선택하세요.');
+// A live run without a list must never expand to the full battery.
+const selected=ids.length?ids:live?['T02']:rows.map(r=>r[1]);
+const folder=join(process.env.CBI_DATA_DIR || join(root,'.cbi-local'),'eval-'+Date.now());
 if(live) mkdirSync(folder,{recursive:true});
 let calls=0;
-for(const [,id,prompt] of rows.filter(r=>!selected.length||selected.includes(r[1]))){
-  const request=prompt+'\n교사 자료 · '+material[id];
+for(const [,id,request] of rows.filter(r=>selected.includes(r[1]))){
   const start=blank(id);
+  start.teacherSources.push({title:'가상 교사 자료',kind:'교사 제공 · 미대조',text:material[id]});
   if(id==='T07'){confirm(start,'G1','자원 이용은 생활 방식에 영향을 준다.');confirm(start,'G2','자원은 무조건 절약한다.');}
   const inputs=[request];
   if(id==='T03') inputs.push('추가 기록지를 만들 시간은 없어요. 원래 실험은 유지해 주세요.');
-  const flags=randomInt(2)?[true,false]:[false,true];
-  for(const [i,baseline] of flags.entries()){
+  const order=conditions.length?[...conditions]:['A','B','C'];
+  for(let i=order.length-1;i>0;i--){
+    const j=randomInt(i+1);
+    [order[i],order[j]]=[order[j],order[i]];
+  }
+  for(const [i,condition] of order.entries()){
     let current=start;
     for(const [step,q] of inputs.entries()){
-      const p=prepare(current,q,{baseline});
-      if(JSON.parse(p.body.input).references.some(r=>!/^(cases|knowledge)\//.test(r.file))) throw Error('검색 자료 경계 오류');
-      if(live){
-        const label=id+'-'+(i?'B':'A')+'-'+(step+1);
-        const input=JSON.parse(p.body.input).context;
-        calls++;
-        try {
-          current=await consult(current,q,{baseline});
-        } catch(error) {
-          appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input,status:'응답 미채택',error:error.message})+'\n');
-          appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,baseline,planned:p.trace,error:error.message})+'\n');
-          if(/OpenAI HTTP|OPENAI_API_KEY|fetch failed|timeout/i.test(error.message)) throw error;
-          break;
-        }
-        const turn=current.turns.at(-1);
-        appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input,answer:turn.answer,proposals:current.proposals})+'\n');
-        appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,baseline,trace:turn.trace,confirmed:current.items})+'\n');
+      const p=prepare(current,q,{condition});
+      const {context,references}=JSON.parse(p.body.input);
+      if(references.some(r=>!/^(cases|knowledge)\//.test(r.file))) throw Error('검색 자료 경계 오류');
+      if(!live){
+        console.log(id,condition,'턴',step+1,p.body.model,references.map(r=>r.file).join(', ')||'참고 파일 0개',p.trace.payloadHash);
+        continue;
       }
+      const label=id+'-'+(i+1)+'-'+(step+1);
+      let sent=null;
+      try {
+        current=await consult(current,q,{condition},body=>{
+          sent=body;
+          calls++;
+          return callModel(body);
+        });
+      } catch(error) {
+        appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input:context,status:'응답 미채택',error:error.message})+'\n');
+        appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,condition,sent,error:error.message})+'\n');
+        if(/OpenAI HTTP|OPENAI_API_KEY|fetch failed|timeout/i.test(error.message)) throw error;
+        break;
+      }
+      const turn=current.turns.at(-1);
+      appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input:context,answer:turn.answer,proposals:current.proposals})+'\n');
+      appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,condition,sent,trace:turn.trace,confirmed:current.items})+'\n');
     }
   }
-  console.log(id,live?'응답 기록':'입력과 검색 경계 점검',inputs.length+'턴');
 }
 console.log(live?'API 평가 시도 '+calls+'회 · '+folder:'무료 준비 점검 · 실제 호출 0회 · 교육적 채점 미실시');

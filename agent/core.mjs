@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import {interpret,covers} from './intent.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const pack = resolve(root, process.env.CBI_PACKAGE || 'cbi-agent-v1/cbi-agent-v1');
@@ -9,10 +10,10 @@ export const model = process.env.OPENAI_MODEL || 'gpt-5.4-mini-2026-03-17';
 const read = path => readFileSync(path, 'utf8');
 const digest = text => createHash('sha256').update(text).digest('hex');
 const modes = [
-  ['부분 수정', /부분|만\s*(?:고|수정|바꿔)|확정|보류/, ['04','08','09']],
-  ['질문 흐름', /질문.{0,12}(흐름|순서|연결|설계|배열)|다음 질문|질문을 배열/, ['03','05','06']],
+  ['부분 수정', /부분\s*수정/, ['04','08','09']],
+  ['질문 흐름', /질문.{0,12}(흐름|순서|연결|설계|배열)|다음 질문|질문을 배열|\bQ\d+/i, ['03','05','06']],
   ['컨설팅', /컨설팅|진단|실험|기존안|설계안.{0,8}검토/, ['08','06','07']],
-  ['개념 설계', /일반화|렌즈|핵심\s*아이디어/, ['02','04','10']],
+  ['개념 설계', /일반화|렌즈|핵심\s*아이디어|\bG\d+/i, ['02','04','10']],
   ['방향 탐색', /교육과정|성취기준|방향|단원/, ['03','04','10']]
 ];
 export const modeNames = modes.map(m => m[0]);
@@ -28,10 +29,8 @@ export function validKey(key) {
   return typeof key === 'string' && /^[가-힣A-Za-z0-9_-]{1,30}$/u.test(key) && !Object.hasOwn(Object.prototype,key);
 }
 export function targetOf(request, explicit) {
-  if (explicit) return explicit;
-  const match=request.match(/(?:일반화\s*(\d+)|질문\s*(\d+)|\b([GQ]\d+))\s*(?:번\s*)?(?:문장\s*)?(?:만|만을)/i);
-  if (!match) return null;
-  return match[1] ? 'G'+match[1] : match[2] ? 'Q'+match[2] : match[3].toUpperCase();
+  const intent=interpret(request,explicit);
+  return !intent.ambiguous && intent.editKeys.length===1 ? intent.editKeys[0] : null;
 }
 function official(meta,request) {
   const file=join(process.env.CBI_DATA_DIR || join(root,'.cbi-local'),'curriculum.json');
@@ -44,26 +43,30 @@ function official(meta,request) {
     .sort((a,b)=>b.score-a.score).slice(0,4).map(entry=>entry.record);
 }
 export function prepare(unit, request, options={}) {
-  const editTarget=targetOf(request,options.target);
+  const intent=interpret(request,options.target);
+  const editTarget=!intent.ambiguous && intent.editKeys.length===1 ? intent.editKeys[0] : null;
+  const condition=options.condition ?? (options.baseline?'A':'B');
+  if(!['A','B','C'].includes(condition)) throw Error('조건은 A, B, C 중 하나입니다.');
   const last=unit.turns.at(-1);
-  const forced=options.mode || (editTarget ? '부분 수정' : /설계\s*방향|방향\s*탐색/.test(request)?'방향 탐색':null);
+  const forced=options.mode || (intent.editKeys.length && !intent.reviewOnly ? '부분 수정' : /설계\s*방향|방향\s*탐색/.test(request)?'방향 탐색':null);
   const mode=modes.find(m=>m[0]===forced) || modes.find(m=>m[1].test(request)) ||
     modes.find(m=>m[0]===last?.mode) || modes.at(-1);
   const context={
     unit:unit.title, meta:unit.meta, teacherSources:unit.teacherSources, officialSources:official(unit.meta,request),
     confirmed:unit.items, pending:unit.proposals.filter(p=>['검토 중','보류'].includes(p.status)),
-    recent:unit.turns.slice(-4).map(t=>({request:t.request,answer:t.answer})), editTarget, request
+    recent:unit.turns.slice(-4).map(t=>({request:t.request,answer:t.answer})), editTarget, intent:{primary:mode[0],...intent}, request
   };
   const sources=[];
   function include(relative){
     const content=read(join(pack,relative));
     sources.push({file:relative,hash:digest(content),content});
   }
-  let instructions='교사의 현재 단원 수업 설계 요청에 한국어로 답하고 필요한 경우 변경 후보를 제안한다.';
-  if (!options.baseline) {
+  let instructions='교사의 현재 단원 수업 설계 요청에 한국어로 답하고 필요한 경우 변경 후보를 제안한다. answer에는 교육적 근거와 권고만 쓴다. 저장·수정·확정·보류의 처리 결과는 프로그램이 표시한다. intent.reviewOnly이면 검토 의견만 제공하고 proposals는 비운다.';
+  if (condition!=='A') {
     instructions += '\n'+read(join(pack,'runtime/system-prompt.md'))+'\n'+read(join(root,'agent/teaching.md'));
-    const knowledge=readdirSync(join(pack,'knowledge'));
-    for(const id of mode[2]) include('knowledge/'+knowledge.find(f=>f.startsWith(id+'_')));
+    const knowledge=readdirSync(join(pack,'knowledge')).filter(f=>/^(?:0[1-9]|10)_.*\.md$/.test(f)).sort();
+    const selected=condition==='C'?knowledge:mode[2].map(id=>knowledge.find(f=>f.startsWith(id+'_')));
+    for(const file of selected) include('knowledge/'+file);
     const cases=readdirSync(join(pack,'cases')).filter(f=>/^0[1-8]_.*\.md$/.test(f)).sort();
     const clues=[request, unit.title+' '+unit.meta.subject, last?.request || '',unit.teacherSources.map(s=>s.text).join(' ')];
     const ranked=cases.map(f=>({f,rank:clues.reduce((n,c,i)=>n+(caseTags[Number(f.slice(0,2))-1].test(c)?[8,4,2,1][i]:0),0)}));
@@ -78,8 +81,8 @@ export function prepare(unit, request, options={}) {
   const body={model,store:false,max_output_tokens:3000,instructions,
     input:JSON.stringify({context,references:sources}),text:{format}};
   if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
-  return {body,mode:mode[0],editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],
-    origin:options.baseline?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
+  return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,
+    origin:condition==='A'?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
     sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
     payloadHash:digest(JSON.stringify(body))}};
 }
@@ -98,18 +101,34 @@ export async function callModel(body) {
 export async function consult(unit,request,options={},provider=callModel) {
   if(!request.trim() || request.length>12000) throw Error('요청은 1~12000자로 입력하세요.');
   const prepared=prepare(unit,request,options);
+  const scope=prepared.intent;
+  if(scope.ambiguous) throw Error('수정할 항목과 보호할 항목을 구분해 주세요. 기존 /target과 충돌하면 해제하세요. 결정은 반영되지 않았습니다.');
+  if(scope.needsDecision) throw Error('결정 요청은 /show에서 후보를 확인해 /accept 번호 또는 /hold 번호로 개별 처리하세요. 이번 요청에서 반영한 결정은 없습니다.');
   const start=Date.now();
   const {result,usage,actualModel}=await provider(prepared.body);
   if(typeof result?.answer!=='string' || !result.answer.trim() || !Array.isArray(result.proposals)) throw Error('응답 형식 오류');
   const codes=JSON.stringify(result).match(/\d{1,2}[가-힣]{1,8}\d{2}-\d{2}/g)||[];
   const verified=JSON.parse(prepared.body.input).context.officialSources;
   if(codes.some(code=>!verified.some(s=>s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
-  const candidates=result.proposals.filter(p=>!prepared.editTarget || p.key===prepared.editTarget);
+  const candidates=result.proposals.filter(p=>!scope.reviewOnly &&
+    !scope.protectedKeys.some(k=>covers(k,p.key)) &&
+    (!scope.editKeys.length || scope.editKeys.some(k=>k===p.key ||
+      (k==='일반화' && /^G\d+$/.test(p.key)) || (k==='질문' && /^Q\d+$/.test(p.key)))));
   if(candidates.some(p=>!validKey(p.key)||typeof p.text!=='string'||!p.text.trim()||!Array.isArray(p.links)||!p.links.every(validKey))) throw Error('제안 형식 오류');
   const draft=structuredClone(unit);
   for(const p of candidates) draft.proposals.push({id:draft.proposals.length+1,key:p.key,text:p.text,links:p.links,
     version:draft.items[p.key]?.version||0,status:'검토 중'});
-  draft.turns.push({request,answer:result.answer,mode:prepared.mode,trace:{...prepared.trace,actualModel,usage,ms:Date.now()-start}});
+  const blocked=result.proposals.length-candidates.length;
+  const completion=/(?:수정|변경|교체|반영|확정|채택|보류|저장|갱신|적용|처리|업데이트)(?:을|를|이|가)?\s*(?:완료|했|됐|하였|되었|해\s*(?:두|놓)|합니다|되었습니다|됨|함)|바꿨|고쳤|바꾸었습니다|바꿨어|고쳤어|저장된\s*최종|(?:확정본|채택본|확정안)\s*[:：]/;
+  const withheld=completion.test(result.answer) || (blocked>0 && (scope.protectedKeys.length>0 || scope.editKeys.length>0));
+  const advice=withheld?'응답에 처리 상태 표현 또는 요청 범위 밖 후보가 있어 설명을 보류했습니다. 아래 검토 후보와 /show의 저장 상태를 확인해 주세요.':result.answer;
+  const ids=draft.proposals.slice(unit.proposals.length).map(p=>'#'+p.id+' '+p.key);
+  const protectedState=Object.entries(unit.items)
+    .filter(([key])=>scope.protectedKeys.some(k=>covers(k,key)))
+    .map(([key,item])=>key+' · '+item.text);
+  const receipt=['이번 협의에서 변경된 확정 항목 0개 · 새 검토 후보 '+(ids.join(', ')||'0개'),...protectedState].join('\n');
+  draft.turns.push({request,answer:advice+'\n\n'+receipt,mode:prepared.mode,trace:{...prepared.trace,actualModel,usage,ms:Date.now()-start,
+    modelAnswer:result.answer,modelProposals:result.proposals,blocked,withheld,receipt}});
   return draft;
 }
 export function confirm(unit,key,text,links=[]) {
