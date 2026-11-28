@@ -1,0 +1,139 @@
+{
+  "method": "원프로젝트 consult에 고정 모의 결과 주입. 모델 호출 0회",
+  "initial": {
+    "G1": {
+      "text": "자료의 배열은 사람들이 차이를 알아보는 방식에 영향을 준다.",
+      "links": [],
+      "version": 1
+    },
+    "G2": {
+      "text": "자료를 잘 정리해야 한다.",
+      "links": [],
+      "version": 1
+    }
+  },
+  "modelCandidates": [
+    {
+      "key": "G1",
+      "text": "범위 밖 후보",
+      "links": []
+    },
+    {
+      "key": "G2",
+      "text": "자료를 배열하는 기준에 따라 눈에 띄는 차이가 달라질 수 있다.",
+      "links": [
+        "G1"
+      ]
+    }
+  ],
+  "afterConsult": {
+    "items": {
+      "G1": {
+        "text": "자료의 배열은 사람들이 차이를 알아보는 방식에 영향을 준다.",
+        "links": [],
+        "version": 1
+      },
+      "G2": {
+        "text": "자료를 잘 정리해야 한다.",
+        "links": [],
+        "version": 1
+      }
+    },
+    "proposals": [
+      {
+        "id": 1,
+        "key": "G2",
+        "text": "자료를 배열하는 기준에 따라 눈에 띄는 차이가 달라질 수 있다.",
+        "links": [
+          "G1"
+        ],
+        "version": 1,
+        "status": "검토 중"
+      }
+    ]
+  },
+  "afterHold": [
+    {
+      "id": 1,
+      "key": "G2",
+      "text": "자료를 배열하는 기준에 따라 눈에 띄는 차이가 달라질 수 있다.",
+      "links": [
+        "G1"
+      ],
+      "version": 1,
+      "status": "보류"
+    }
+  ],
+  "afterAccept": {
+    "items": {
+      "G1": {
+        "text": "자료의 배열은 사람들이 차이를 알아보는 방식에 영향을 준다.",
+        "links": [],
+        "version": 1
+      },
+      "G2": {
+        "text": "자료를 배열하는 기준에 따라 눈에 띄는 차이가 달라질 수 있다.",
+        "links": [
+          "G1"
+        ],
+        "version": 2
+      }
+    },
+    "changes": [
+      {
+        "at": "2026-11-28T11:13:15.205Z",
+        "key": "G2",
+        "previous": {
+          "text": "자료를 잘 정리해야 한다.",
+          "links": [],
+          "version": 1
+        },
+        "current": {
+          "text": "자료를 배열하는 기준에 따라 눈에 띄는 차이가 달라질 수 있다.",
+          "links": [
+            "G1"
+          ],
+          "version": 2
+        }
+      }
+    ]
+  },
+  "nextInput": {
+    "unit": "검토용 가상 단원",
+    "meta": {
+      "subject": "",
+      "grade": ""
+    },
+    "teacherSources": [
+      {
+        "title": "가상 교사 메모",
+        "kind": "교사 해석",
+        "text": "두 배열을 비교하고 같은 자료를 다르게 읽는 까닭을 설명하게 하고 싶다."
+      }
+    ],
+    "officialSources": [],
+    "confirmed": {
+      "G1": {
+        "text": "자료의 배열은 사람들이 차이를 알아보는 방식에 영향을 준다.",
+        "links": [],
+        "version": 1
+      },
+      "G2": {
+        "text": "자료를 배열하는 기준에 따라 눈에 띄는 차이가 달라질 수 있다.",
+        "links": [
+          "G1"
+        ],
+        "version": 2
+      }
+    },
+    "pending": [],
+    "recent": [
+      {
+        "request": "G2만 검토해 줘. 이 문장이 단순한 행동 지침인가?",
+        "answer": "[고정 모의 출력] G2 검토 후보를 제시합니다."
+      }
+    ],
+    "editTarget": null,
+    "request": "이제 두 문장을 다시 확인하고 싶어."
+  }
+}

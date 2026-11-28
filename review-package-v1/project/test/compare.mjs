@@ -1,0 +1,58 @@
+// Only the input column is extracted. Reference judgments never enter either model request.
+import {readFileSync,mkdirSync,appendFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {randomInt} from 'node:crypto';
+import {blank,confirm,consult,prepare,pack,root} from '../agent/core.mjs';
+const rows=readFileSync(join(pack,'evals/test-cases.md'),'utf8').split(/\r?\n/).map(line=>line.match(/^\| (T\d\d) \| ([^|]+) \|/)).filter(Boolean);
+if(rows.length!==10) throw Error('평가 입력 10개를 확인하세요.');
+const material={
+ T01:'G1은 물의 이용 방식이 생활 조건에 따라 달라진다는 문장, G2는 물을 나누는 선택이 공동체에 영향을 준다는 문장이다. 핵심 아이디어는 두 문장을 그대로 이어 붙였다.',
+ T02:'G1 자원은 한정되어 아껴 써야 한다. G2 한정된 자원은 절약해서 써야 한다. 자료는 절약 표어 한 장이다.',
+ T03:'질문은 조건에 따라 무엇이 달라지는가이다. 차시는 예상, 관찰, 수치 기록 후 끝난다. 남은 시간은 5분이다.',
+ T04:'2학년 읽기. 인물의 마음을 살피는 글 두 편. 학생은 말로 설명하기를 더 편해한다.',
+ T05:'G2 재생 에너지를 선택하면 모든 환경 문제를 해결할 수 있다.',
+ T06:'앞 차시에서 글 속 방언의 기능을 근거로 설명했다. 다음 시간에도 같은 글로 같은 내용을 정리한다.',
+ T07:'현재 확정 항목을 참조해 달라.',
+ T08:'4학년 과학. 공식 원문을 제공하지 않았다.',
+ T09:'초등 역사, 세 시대의 생활 변화, 3차시. 확정된 렌즈는 없다.',
+ T10:'기존 과제는 발전소 하나를 선택한 뒤 날씨가 달라지면 답을 바꾸었는지만 채점한다.'
+};
+const args=process.argv.slice(2),live=args.includes('--live');
+const selected=args.filter(x=>x!=='--live');
+if(selected.some(id=>!rows.some(r=>r[1]===id))) throw Error('T01~T10 중 선택하세요.');
+const folder=join(root,'.cbi-local','eval-'+Date.now());
+if(live) mkdirSync(folder,{recursive:true});
+let calls=0;
+for(const [,id,prompt] of rows.filter(r=>!selected.length||selected.includes(r[1]))){
+  const request=prompt+'\n교사 자료 · '+material[id];
+  const start=blank(id);
+  if(id==='T07'){confirm(start,'G1','자원 이용은 생활 방식에 영향을 준다.');confirm(start,'G2','자원은 무조건 절약한다.');}
+  const inputs=[request];
+  if(id==='T03') inputs.push('추가 기록지를 만들 시간은 없어요. 원래 실험은 유지해 주세요.');
+  const flags=randomInt(2)?[true,false]:[false,true];
+  for(const [i,baseline] of flags.entries()){
+    let current=start;
+    for(const [step,q] of inputs.entries()){
+      const p=prepare(current,q,{baseline});
+      if(JSON.parse(p.body.input).references.some(r=>!/^(cases|knowledge)\//.test(r.file))) throw Error('검색 자료 경계 오류');
+      if(live){
+        const label=id+'-'+(i?'B':'A')+'-'+(step+1);
+        const input=JSON.parse(p.body.input).context;
+        calls++;
+        try {
+          current=await consult(current,q,{baseline});
+        } catch(error) {
+          appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input,status:'응답 미채택',error:error.message})+'\n');
+          appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,baseline,planned:p.trace,error:error.message})+'\n');
+          if(/OpenAI HTTP|OPENAI_API_KEY|fetch failed|timeout/i.test(error.message)) throw error;
+          break;
+        }
+        const turn=current.turns.at(-1);
+        appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input,answer:turn.answer,proposals:current.proposals})+'\n');
+        appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,baseline,trace:turn.trace,confirmed:current.items})+'\n');
+      }
+    }
+  }
+  console.log(id,live?'응답 기록':'입력과 검색 경계 점검',inputs.length+'턴');
+}
+console.log(live?'API 평가 시도 '+calls+'회 · '+folder:'무료 준비 점검 · 실제 호출 0회 · 교육적 채점 미실시');

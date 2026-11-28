@@ -1,0 +1,7 @@
+{
+  "request": "G2를 수정하되 G1만 유지해 줘.",
+  "teacherIntendedTarget": "G2",
+  "detectedTarget": "G1",
+  "withExplicitTarget": "G2",
+  "networkCalls": 0
+}
