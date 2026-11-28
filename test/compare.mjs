@@ -1,5 +1,6 @@
 // Only the input column is extracted. Reference judgments never enter either model request.
-import {readFileSync,mkdirSync,appendFileSync} from 'node:fs';
+import {readFileSync,mkdirSync,mkdtempSync,appendFileSync} from 'node:fs';
+import {isDeepStrictEqual} from 'node:util';
 import {join} from 'node:path';
 import {randomInt} from 'node:crypto';
 import {blank,confirm,consult,prepare,callModel,pack,root} from '../agent/core.mjs';
@@ -21,12 +22,23 @@ const args=process.argv.slice(2);
 const live=args.includes('--live');
 const conditions=args.filter(a=>a.startsWith('--condition=')).map(a=>a.slice('--condition='.length));
 if(conditions.length>1 || conditions.some(c=>!['A','B','C'].includes(c))) throw Error('하나의 --condition=A, B 또는 C를 지정하세요.');
-const ids=args.filter(a=>a!=='--live' && !a.startsWith('--condition='));
+function option(name) {
+  const values=args.filter(a=>a.startsWith('--'+name+'='));
+  if(values.length>1) throw Error('중복 인자: '+name);
+  return values[0]?.slice(name.length+3);
+}
+const effort=option('effort');
+const cap=option('max-output-tokens');
+const maxOutputTokens=cap===undefined?undefined:Number(cap);
+const ids=args.filter(a=>a!=='--live' && !/^--(?:condition|effort|max-output-tokens)=/.test(a));
 if(ids.some(id=>!rows.some(r=>r[1]===id))) throw Error('T01~T10 중 선택하세요.');
 // A live run without a list must never expand to the full battery.
 const selected=ids.length?ids:live?['T02']:rows.map(r=>r[1]);
-const folder=join(process.env.CBI_DATA_DIR || join(root,'.cbi-local'),'eval-'+Date.now());
-if(live) mkdirSync(folder,{recursive:true});
+const base=process.env.CBI_DATA_DIR || join(root,'.cbi-local');
+let folder;
+function record(name,row) {
+  appendFileSync(join(folder,name+'.jsonl'),JSON.stringify(row)+'\n');
+}
 let calls=0;
 for(const [,id,request] of rows.filter(r=>selected.includes(r[1]))){
   const start=blank(id);
@@ -42,30 +54,42 @@ for(const [,id,request] of rows.filter(r=>selected.includes(r[1]))){
   for(const [i,condition] of order.entries()){
     let current=start;
     for(const [step,q] of inputs.entries()){
-      const p=prepare(current,q,{condition});
+      const options={condition,effort,maxOutputTokens};
+      const p=prepare(current,q,options);
       const {context,references}=JSON.parse(p.body.input);
       if(references.some(r=>!/^(cases|knowledge)\//.test(r.file))) throw Error('검색 자료 경계 오류');
       if(!live){
-        console.log(id,condition,'턴',step+1,p.body.model,references.map(r=>r.file).join(', ')||'참고 파일 0개',p.trace.payloadHash);
+        console.log(id,condition,'턴',step+1,p.body.model,effort??'기본 추론',p.body.max_output_tokens,references.map(r=>r.file).join(', ')||'참고 파일 0개',p.trace.payloadHash);
         continue;
       }
       const label=id+'-'+(i+1)+'-'+(step+1);
-      let sent=null;
+      if(!folder){
+        mkdirSync(base,{recursive:true});
+        folder=mkdtempSync(join(base,'eval-'+Date.now()+'-'));
+      }
+      const previous=current;
+      const began=Date.now();
+      const audit={label,condition,requestedModel:p.body.model,requestedEffort:effort??null,
+        maxOutputTokens:p.body.max_output_tokens,sent:null,actualModel:null,apiStatus:null,usage:null,
+        modelAnswer:null,modelProposals:null,trace:p.trace};
       try {
-        current=await consult(current,q,{condition},body=>{
-          sent=body;
+        current=await consult(current,q,options,body=>{
+          audit.sent=body;
           calls++;
-          return callModel(body);
+          return callModel(body,details=>Object.assign(audit,details));
         });
       } catch(error) {
-        appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input:context,status:'응답 미채택',error:error.message})+'\n');
-        appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,condition,sent,error:error.message})+'\n');
-        if(/OpenAI HTTP|OPENAI_API_KEY|fetch failed|timeout/i.test(error.message)) throw error;
-        break;
+        record('blind',{label,input:context,status:'채점 제외'});
+        record('audit',{...audit,ms:Date.now()-began,error:error.message,evaluable:false,
+          confirmed:current.items,confirmedChanged:false,registered:[],candidateProcessing:'응답 전체 미채택'});
+        console.error('시험 중단 · '+folder);
+        throw error;
       }
       const turn=current.turns.at(-1);
-      appendFileSync(join(folder,'blind.jsonl'),JSON.stringify({label,input:context,answer:turn.answer,proposals:current.proposals})+'\n');
-      appendFileSync(join(folder,'audit.jsonl'),JSON.stringify({label,condition,sent,trace:turn.trace,confirmed:current.items})+'\n');
+      record('blind',{label,input:context,answer:turn.answer,proposals:current.proposals});
+      record('audit',{...audit,trace:turn.trace,ms:turn.trace.ms,evaluable:true,
+        confirmed:current.items,confirmedChanged:!isDeepStrictEqual(previous.items,current.items),
+        registered:current.proposals.slice(previous.proposals.length),blocked:turn.trace.blocked});
     }
   }
 }

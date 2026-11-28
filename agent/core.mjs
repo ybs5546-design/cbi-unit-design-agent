@@ -78,25 +78,49 @@ export function prepare(unit, request, options={}) {
         required:['key','text','links'],properties:{key:{type:'string'},text:{type:'string'},links:{type:'array',items:{type:'string'}}}}}
     }
   }};
-  const body={model,store:false,max_output_tokens:3000,instructions,
+  const cap=options.maxOutputTokens ?? 3000;
+  if(!Number.isSafeInteger(cap) || cap<1 || cap>128000) throw Error('출력 한도는 1~128000 사이 정수여야 합니다.');
+  const body={model,store:false,max_output_tokens:cap,instructions,
     input:JSON.stringify({context,references:sources}),text:{format}};
+  if(options.effort!==undefined){
+    const supported=['gpt-6.2-sol','gpt-6.2-astra'].includes(model)
+      ? ['low','medium','high','xhigh','max'] : [];
+    if(!supported.includes(options.effort)) throw Error(model+'에서 확인되지 않은 reasoning.effort: '+options.effort);
+    body.reasoning={effort:options.effort};
+  }
   if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
   return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,promptVersion:'v0.6',
     origin:condition==='A'?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
     sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
     payloadHash:digest(JSON.stringify(body))}};
 }
-export async function callModel(body) {
+export async function callModel(body,observe=()=>{}) {
   if (!process.env.OPENAI_API_KEY) throw Error('OPENAI_API_KEY 설정이 필요합니다.');
   const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',
     headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
     body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
-  if (!response.ok) throw Error('OpenAI HTTP '+response.status+' · 인증·사용 한도·모델 접근 권한을 확인하세요.');
+  if (!response.ok) {
+    const detail=(await response.json().catch(()=>({}))).error || {};
+    const reason=[detail.code,detail.type,detail.param].filter(Boolean).join(' / ');
+    observe({httpStatus:response.status,apiStatus:'http_error',reason});
+    throw Error('OpenAI HTTP '+response.status+' · '+(reason||response.statusText));
+  }
+  observe({httpStatus:response.status});
   const raw=await response.json();
-  if(raw.status!=='completed') throw Error('응답 미완료. 단원 변경은 반영되지 않았습니다.');
-  const output=raw.output.flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('');
-  if (!output) throw Error('사용 가능한 모델 출력이 없습니다.');
-  return {result:JSON.parse(output),usage:raw.usage,actualModel:raw.model};
+  const contents=(raw.output||[]).flatMap(x=>x.content||[]);
+  const output=contents.filter(x=>x.type==='output_text').map(x=>x.text).join('');
+  const refusal=contents.find(x=>x.type==='refusal');
+  const reason=raw.incomplete_details?.reason || raw.error?.code || raw.error?.message || null;
+  observe({httpStatus:response.status,apiStatus:raw.status??null,actualModel:raw.model??null,usage:raw.usage??null,reason,
+    outputText:output,refusal:refusal?.refusal});
+  if(raw.status!=='completed') throw Error('응답 상태 '+raw.status+' · '+(reason||'상세 사유 없음'));
+  if(raw.output?.some(item=>item.status && item.status!=='completed')) throw Error('완료되지 않은 출력 항목');
+  if(refusal) throw Error('모델 응답 거절');
+  if(!output) throw Error('사용 가능한 모델 출력이 없습니다.');
+  let result;
+  try {result=JSON.parse(output);} catch {throw Error('구조화 출력 JSON 파싱 실패');}
+  observe({modelAnswer:result?.answer,modelProposals:result?.proposals});
+  return {result,usage:raw.usage,actualModel:raw.model};
 }
 export async function consult(unit,request,options={},provider=callModel) {
   if(!request.trim() || request.length>12000) throw Error('요청은 1~12000자로 입력하세요.');
@@ -106,7 +130,10 @@ export async function consult(unit,request,options={},provider=callModel) {
   if(scope.needsDecision) throw Error('결정 요청은 /show에서 후보를 확인해 /accept 번호 또는 /hold 번호로 개별 처리하세요. 이번 요청에서 반영한 결정은 없습니다.');
   const start=Date.now();
   const {result,usage,actualModel}=await provider(prepared.body);
-  if(typeof result?.answer!=='string' || !result.answer.trim() || !Array.isArray(result.proposals)) throw Error('응답 형식 오류');
+  if(typeof result?.answer!=='string' || !result.answer.trim() || Object.keys(result).length!==2 ||
+    !Array.isArray(result.proposals) || result.proposals.some(p=>!p || Object.keys(p).length!==3 ||
+      typeof p.key!=='string' || typeof p.text!=='string' || !Array.isArray(p.links) ||
+      !p.links.every(link=>typeof link==='string'))) throw Error('응답 형식 오류');
   const codes=JSON.stringify(result).match(/\d{1,2}[가-힣]{1,8}\d{2}-\d{2}/g)||[];
   const verified=JSON.parse(prepared.body.input).context.officialSources;
   if(codes.some(code=>!verified.some(s=>s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
