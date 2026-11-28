@@ -86,7 +86,8 @@ try{
           const next=await consult(unit,request,{target,mode});
           store.save(name,rev,next);
           display(next.turns.at(-1).answer);
-          display(next.proposals.slice(unit.proposals.length));
+          for(const p of next.proposals.slice(unit.proposals.length)) display('검토 후보 #'+p.id+' · '+p.key+' · '+p.text);
+          if(next.proposals.length>unit.proposals.length) display('사용 안내 · /accept 번호로 채택하거나 /hold 번호로 보류할 수 있습니다.');
         }
       }
     }catch(error){console.error('처리 안내 · '+error.message);}

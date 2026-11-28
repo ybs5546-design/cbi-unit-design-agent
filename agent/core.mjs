@@ -61,7 +61,7 @@ export function prepare(unit, request, options={}) {
     const content=read(join(pack,relative));
     sources.push({file:relative,hash:digest(content),content});
   }
-  let instructions='교사의 현재 단원 수업 설계 요청에 한국어로 답하고 필요한 경우 변경 후보를 제안한다. answer에는 교육적 근거와 권고만 쓴다. 저장·수정·확정·보류의 처리 결과는 프로그램이 표시한다. intent.reviewOnly이면 검토 의견만 제공하고 proposals는 비운다.';
+  let instructions='교사의 단원 설계 요청에 한국어로 답한다. answer는 교사와 협의하는 본문이다. 검토에서도 교육적으로 필요하면 바로 읽고 선택할 수 있는 수정 문장과 대안을 본문에 쓴다. 문제 진단만 요청하면 이유와 학습에 미치는 영향까지만 답한다. proposals는 따로 관리할 변경 후보이며 intent.reviewOnly일 때 빈 배열로 둔다. 이 배열이 비어도 본문의 구체적인 제안은 허용된다. 모델은 설계를 저장하거나 확정할 권한이 없다. 처리 결과와 명령 사용법은 프로그램이 별도로 안내하므로 본문에 쓰지 않는다. 내부 필드명과 명령어를 교사에게 노출하지 않는다.';
   if (condition!=='A') {
     instructions += '\n'+read(join(pack,'runtime/system-prompt.md'))+'\n'+read(join(root,'agent/teaching.md'));
     const knowledge=readdirSync(join(pack,'knowledge')).filter(f=>/^(?:0[1-9]|10)_.*\.md$/.test(f)).sort();
@@ -81,7 +81,7 @@ export function prepare(unit, request, options={}) {
   const body={model,store:false,max_output_tokens:3000,instructions,
     input:JSON.stringify({context,references:sources}),text:{format}};
   if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
-  return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,
+  return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,promptVersion:'v0.6',
     origin:condition==='A'?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
     sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
     payloadHash:digest(JSON.stringify(body))}};
@@ -110,25 +110,28 @@ export async function consult(unit,request,options={},provider=callModel) {
   const codes=JSON.stringify(result).match(/\d{1,2}[가-힣]{1,8}\d{2}-\d{2}/g)||[];
   const verified=JSON.parse(prepared.body.input).context.officialSources;
   if(codes.some(code=>!verified.some(s=>s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
-  const candidates=result.proposals.filter(p=>!scope.reviewOnly &&
-    !scope.protectedKeys.some(k=>covers(k,p.key)) &&
+  const scoped=result.proposals.filter(p=>!scope.protectedKeys.some(k=>covers(k,p.key)) &&
     (!scope.editKeys.length || scope.editKeys.some(k=>k===p.key ||
       (k==='일반화' && /^G\d+$/.test(p.key)) || (k==='질문' && /^Q\d+$/.test(p.key)))));
+  const candidates=scope.reviewOnly?[]:scoped;
   if(candidates.some(p=>!validKey(p.key)||typeof p.text!=='string'||!p.text.trim()||!Array.isArray(p.links)||!p.links.every(validKey))) throw Error('제안 형식 오류');
   const draft=structuredClone(unit);
   for(const p of candidates) draft.proposals.push({id:draft.proposals.length+1,key:p.key,text:p.text,links:p.links,
     version:draft.items[p.key]?.version||0,status:'검토 중'});
   const blocked=result.proposals.length-candidates.length;
   const completion=/(?:수정|변경|교체|반영|확정|채택|보류|저장|갱신|적용|처리|업데이트)(?:을|를|이|가)?\s*(?:완료|했|됐|하였|되었|해\s*(?:두|놓)|합니다|되었습니다|됨|함)|바꿨|고쳤|바꾸었습니다|바꿨어|고쳤어|저장된\s*최종|(?:확정본|채택본|확정안)\s*[:：]/;
-  const withheld=completion.test(result.answer) || (blocked>0 && (scope.protectedKeys.length>0 || scope.editKeys.length>0));
-  const advice=withheld?'응답에 처리 상태 표현 또는 요청 범위 밖 후보가 있어 설명을 보류했습니다. 아래 검토 후보와 /show의 저장 상태를 확인해 주세요.':result.answer;
+  const withheld=completion.test(result.answer) || scoped.length<result.proposals.length;
+  // Drop operational commentary by sentence/line while retaining adjacent educational advice.
+  const internal=/(?:\b(?:reviewOnly|editTarget|proposals|teacherSources|officialSources|diagnosisOnly)\b|\/(?:accept|hold|show|set|target)\b)/i;
+  const visible=internal.test(result.answer)?result.answer.split(/(?<=[.!?。])(?=\s)|\n/).filter(part=>!internal.test(part)).join('\n').trim():result.answer;
+  const advice=withheld?'응답에 실제 결정과 혼동할 수 있는 표현이나 요청 범위 밖의 후보가 있어 설명을 보류했습니다.':visible || '이번 응답에서 교사에게 제시할 교육적 검토 의견을 확인하지 못했습니다.';
   const ids=draft.proposals.slice(unit.proposals.length).map(p=>'#'+p.id+' '+p.key);
   const protectedState=Object.entries(unit.items)
     .filter(([key])=>scope.protectedKeys.some(k=>covers(k,key)))
     .map(([key,item])=>key+' · '+item.text);
   const receipt=['이번 협의에서 변경된 확정 항목 0개 · 새 검토 후보 '+(ids.join(', ')||'0개'),...protectedState].join('\n');
   draft.turns.push({request,answer:advice+'\n\n'+receipt,mode:prepared.mode,trace:{...prepared.trace,actualModel,usage,ms:Date.now()-start,
-    modelAnswer:result.answer,modelProposals:result.proposals,blocked,withheld,receipt}});
+    modelAnswer:result.answer,modelProposals:result.proposals,blocked,withheld,internalTermsDetected:internal.test(result.answer),receipt}});
   return draft;
 }
 export function confirm(unit,key,text,links=[]) {

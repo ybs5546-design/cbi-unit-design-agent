@@ -44,6 +44,7 @@ export function interpret(request,explicit) {
     Boolean(explicit && detected.some(k=>!covers(explicit,k))) ||
     (!explicit && edit.test(request) && /(?:둘|두\s*문장)\s*중|하나만|그[거것](?:만|를|을)?\s*(?:고쳐|수정)/.test(request));
   const needsDecision=decisionKeys.length>0 || /(?:확정|채택|보류|반영|저장)(?:해\s*(?:줘|주세요)|하자|하고\s+.{0,25}(?:보류|확정|채택))/.test(request);
-  const reviewOnly=!detected.length && (reviewKeys.length>0 || inspect.test(request) || protectedKeys.length>0);
-  return {related:unique(bindings.map(b=>b.key)),editKeys,protectedKeys,reviewKeys,decisionKeys,needsDecision,ambiguous,reviewOnly};
+  const diagnosisOnly=/(?:진단|문제점|문제|원인)(?:만|\s*분석만)|(?:대안|제안|수정안)(?:은|는|을|를)?\s*(?:필요\s*없|제외|말고|없이|원하지\s*않|제시하지\s*(?:말|마))/.test(request);
+  const reviewOnly=diagnosisOnly || (!detected.length && (reviewKeys.length>0 || inspect.test(request) || protectedKeys.length>0));
+  return {related:unique(bindings.map(b=>b.key)),editKeys,protectedKeys,reviewKeys,decisionKeys,needsDecision,ambiguous,reviewOnly,...(diagnosisOnly?{diagnosisOnly:true}:{})};
 }
