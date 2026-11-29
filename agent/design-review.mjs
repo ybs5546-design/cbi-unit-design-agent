@@ -1,7 +1,7 @@
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {consult,callModel} from './core.mjs';
+import {consult,callModel,configuredTimeoutMs} from './core.mjs';
 import {curriculumForTurn} from './curriculum-mcp.mjs';
 
 // Persist evidence independently of a later provider failure or an interrupted generation.
@@ -29,12 +29,14 @@ export async function designTurn(store,name,rev,unit,question,options,input){
     log('교육과정 근거 조회',curriculum);
     console.log('교육과정 · '+curriculum.status+' · '+curriculum.records.map(s=>s.code).join(' '));
     const next=await consult(unit,question,{...options,curriculum},body=>{
+      const timeoutMs=configuredTimeoutMs('CBI_DESIGN_TIMEOUT_SECONDS');
+      const transport={timeoutMs,requestBytes:Buffer.byteLength(JSON.stringify(body))};
       if(options.readings?.length){
         const auditInput=JSON.parse(body.input);
         auditInput.context.attachmentReadings=options.readings.map(({id,analyzedAt})=>({id,analyzedAt}));
-        log('전송 준비',{body:{...body,input:JSON.stringify(auditInput)},attachmentContentsOmitted:true});
-      }else log('전송 준비',{body});
-      return callModel(body,data=>Object.assign(observed,data),{signal:controller.signal,progress:(stage,details)=>{
+        log('전송 준비',{...transport,body:{...body,input:JSON.stringify(auditInput)},attachmentContentsOmitted:true});
+      }else log('전송 준비',{...transport,body});
+      return callModel(body,data=>Object.assign(observed,data),{timeoutMs,signal:controller.signal,progress:(stage,details)=>{
         log(stage,details);console.log(stage);
       }});
     });

@@ -5,11 +5,13 @@ import {mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {root} from '../agent/core.mjs';
+import {Store} from '../agent/store.mjs';
 
 // Synthetic transport and placeholder materials only. No curriculum or model response is asserted as real.
 const shim=`globalThis.fetch=async(url,opts)=>{
   const body=JSON.parse(opts.body);
   const {context}=JSON.parse(body.input);
+  if(process.env.MOCK_DESIGN_HANG==='1') return new Promise(()=>{});
   if(context.request.includes('중단 시험')) return Response.json({status:'incomplete',model:'fixture',incomplete_details:{reason:'max_output_tokens'},usage:{output_tokens:8000}});
   const result={answer:'모의 의견',proposals:context.editTarget==='G2'?[{key:'G1',text:'차단 대상',links:[]},{key:'G2',text:'검토 문장',links:[]}]:[]};
   return Response.json({status:'completed',model:'fixture',usage:{input_tokens:123},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]});
@@ -17,9 +19,9 @@ const shim=`globalThis.fetch=async(url,opts)=>{
 function session(t){
   const dir=mkdtempSync(join(tmpdir(),'cbi-design-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
-  function run(lines,live=true){
+  function run(lines,live=true,env={}){
     const child=spawnSync(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(shim),'agent/design.mjs',...(live?['--live']:[])],{
-      cwd:root,env:{...process.env,CBI_DATA_DIR:dir,OPENAI_MODEL:'wrong',OPENAI_API_KEY:'test-design-secret'},
+      cwd:root,env:{...process.env,CBI_DATA_DIR:dir,OPENAI_MODEL:'wrong',OPENAI_API_KEY:'test-design-secret',...env},
       input:lines.concat('/quit','').join('\n'),encoding:'utf8',maxBuffer:4e6});
     assert.equal(child.status,0,child.stderr);
     return child;
@@ -30,6 +32,41 @@ function session(t){
   }
   return {dir,run,report};
 }
+test('공동 설계 시간 초과 후 재개 · 기존 대화·확정안·후보 보존, 수동 재시도 한 번만 반영',t=>{
+  const {dir,run}=session(t);
+  const first=run(['/unit A','/set G1 확정 원문','G2만 수정'],true,
+    {CBI_DESIGN_TIMEOUT_SECONDS:undefined,CBI_ATTACHMENT_TIMEOUT_SECONDS:'7'});
+  assert.doesNotMatch(first.stderr,/처리 안내/);
+  const store=new Store(join(dir,'design'));
+  try{
+    const before=store.load('A');
+    assert.equal(before.unit.turns.length,1);
+    assert.equal(before.unit.proposals.length,1);
+    const prepared=store.events('A').find(e=>e.kind==='전송 준비').detail;
+    assert.equal(prepared.timeoutMs,300000);
+    assert.equal(prepared.requestBytes,Buffer.byteLength(JSON.stringify(prepared.body)));
+    const question='G2만 수정해 줘';
+    const failure=run(['/unit A',question],true,{MOCK_DESIGN_HANG:'1',CBI_DESIGN_TIMEOUT_SECONDS:'1'});
+    assert.match(failure.stderr,/시간 제한 1초 초과/);
+    assert.deepEqual(store.load('A'),before);
+    const events=store.events('A'),attempt=events.at(-1).detail.attempt;
+    assert.equal(events.at(-1).kind,'회차 실패');
+    const stages=events.filter(e=>e.detail.attempt===attempt);
+    assert.equal(stages.find(e=>e.kind==='전송 준비').detail.timeoutMs,1000);
+    assert.equal(stages.filter(e=>e.kind==='API 요청 시작').length,1);
+    assert.ok(!stages.some(e=>e.kind==='응답 저장'));
+    const retry=run(['/unit A',question]);
+    assert.doesNotMatch(retry.stderr,/처리 안내/);
+    const after=store.load('A').unit;
+    assert.deepEqual(after.turns[0],before.unit.turns[0]);
+    assert.deepEqual(after.items,before.unit.items);
+    assert.deepEqual(after.proposals[0],before.unit.proposals[0]);
+    assert.equal(after.turns.length,2);
+    assert.equal(after.turns[1].request,question);
+    assert.equal(after.proposals.length,2);
+    assert.equal(store.events('A').filter(e=>e.kind==='응답 저장').length,2);
+  }finally{store.close();}
+});
 test('공동 설계 재개 · 장기 메모·미채택·보류·자료·요청 본문과 상태 이력',t=>{
   const {dir,run,report}=session(t);
   const file=join(dir,'자료 메모.md');writeFileSync(file,'교사가 제공한\n모의 원문');

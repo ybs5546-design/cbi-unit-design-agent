@@ -109,6 +109,13 @@ export function prepare(unit, request, options={}) {
     payloadHash:digest(JSON.stringify(body))}};
 }
 export const requestTimeoutMs=90000;
+export const maxTimeoutSeconds=600;
+export function configuredTimeoutMs(setting){
+  const seconds=Number(process.env[setting]??300);
+  if(!Number.isInteger(seconds) || seconds<1 || seconds>maxTimeoutSeconds)
+    throw Error(setting+'는 1~600 사이의 정수여야 합니다.');
+  return seconds*1000;
+}
 export async function callModel(body,observe=()=>{},{progress=()=>{},signal,timeoutMs=requestTimeoutMs}={}) {
   if (!process.env.OPENAI_API_KEY) throw Error('OPENAI_API_KEY 설정이 필요합니다.');
   const controller=new AbortController();

@@ -1,18 +1,11 @@
 import {openSync,closeSync,fstatSync,readSync} from 'node:fs';
 import {basename,extname} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {callModel} from './core.mjs';
+import {callModel,configuredTimeoutMs,maxTimeoutSeconds} from './core.mjs';
 
 const formats={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 export const attachmentType=path=>formats[extname(path).toLowerCase()];
 const maxBytes=8*1024*1024;
-const maxTimeoutSeconds=600;
-function analysisTimeoutMs(){
-  const seconds=Number(process.env.CBI_ATTACHMENT_TIMEOUT_SECONDS??300);
-  if(!Number.isInteger(seconds) || seconds<1 || seconds>maxTimeoutSeconds)
-    throw Error('CBI_ATTACHMENT_TIMEOUT_SECONDS는 1~600 사이의 정수여야 합니다.');
-  return seconds*1000;
-}
 const text={type:'string'};
 const array=items=>({type:'array',items});
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
@@ -116,7 +109,7 @@ export class Attachments{
   }
   async analyze(unit,id,{again=false,signal,progress=()=>{}}={}){
     if(this.result(unit,id) && !again) return '기존 분석을 재사용합니다.';
-    const timeoutMs=analysisTimeoutMs();
+    const timeoutMs=configuredTimeoutMs('CBI_ATTACHMENT_TIMEOUT_SECONDS');
     const token=randomUUID(),now=Date.now();
     const claim=this.db.prepare('UPDATE attachments SET lease=?,started=? WHERE unit=? AND id=? AND (lease IS NULL OR started<?) AND (result IS NULL OR ?=1)')
       .run(token,now,unit,id,now-(maxTimeoutSeconds+60)*1000,Number(again));
