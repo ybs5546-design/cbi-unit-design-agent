@@ -42,6 +42,13 @@ function official(meta,request) {
     .map(record=>({record,score:terms.filter(term=>(record.title+record.text).includes(term)).length}))
     .sort((a,b)=>b.score-a.score).slice(0,4).map(entry=>entry.record);
 }
+export function validateModelOptions({maxOutputTokens=3000,effort}={}) {
+  if(!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens<1 || maxOutputTokens>128000)
+    throw Error('출력 한도는 1~128000 사이 정수여야 합니다.');
+  if(effort!==undefined && (!['gpt-6.2-sol','gpt-6.2-astra'].includes(model) ||
+    !['low','medium','high','xhigh','max'].includes(effort)))
+    throw Error(model+'에서 확인되지 않은 reasoning.effort: '+effort);
+}
 export function prepare(unit, request, options={}) {
   const intent=interpret(request,options.target);
   const editTarget=!intent.ambiguous && intent.editKeys.length===1 ? intent.editKeys[0] : null;
@@ -79,34 +86,59 @@ export function prepare(unit, request, options={}) {
     }
   }};
   const cap=options.maxOutputTokens ?? 3000;
-  if(!Number.isSafeInteger(cap) || cap<1 || cap>128000) throw Error('출력 한도는 1~128000 사이 정수여야 합니다.');
+  validateModelOptions(options);
   const body={model,store:false,max_output_tokens:cap,instructions,
     input:JSON.stringify({context,references:sources}),text:{format}};
-  if(options.effort!==undefined){
-    const supported=['gpt-6.2-sol','gpt-6.2-astra'].includes(model)
-      ? ['low','medium','high','xhigh','max'] : [];
-    if(!supported.includes(options.effort)) throw Error(model+'에서 확인되지 않은 reasoning.effort: '+options.effort);
-    body.reasoning={effort:options.effort};
-  }
+  if(options.effort!==undefined) body.reasoning={effort:options.effort};
   if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
   return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,promptVersion:'v0.6',
     origin:condition==='A'?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
     sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
     payloadHash:digest(JSON.stringify(body))}};
 }
-export async function callModel(body,observe=()=>{}) {
+export const requestTimeoutMs=90000;
+export async function callModel(body,observe=()=>{},{progress=()=>{},signal}={}) {
   if (!process.env.OPENAI_API_KEY) throw Error('OPENAI_API_KEY 설정이 필요합니다.');
-  const response=await fetch('https://api.openai.com/v1/responses',{method:'POST',
+  const controller=new AbortController();
+  const deadline=setTimeout(()=>controller.abort(new Error('API 요청 시간 제한 90초 초과')),requestTimeoutMs);
+  const abort=()=>controller.abort(signal.reason);
+  signal?.addEventListener('abort',abort,{once:true});
+  let onAbort;
+  try {
+    if(signal?.aborted) abort();
+    controller.signal.throwIfAborted();
+    const interrupted=new Promise((_,reject)=>{
+      onAbort=()=>reject(controller.signal.reason);
+      controller.signal.addEventListener('abort',onAbort,{once:true});
+    });
+    // Bound the whole async exchange even if a transport fails to settle on abort.
+    return await Promise.race([interrupted,receiveModel(body,observe,progress,controller.signal)]);
+  } finally {
+    clearTimeout(deadline);
+    if(onAbort) controller.signal.removeEventListener('abort',onAbort);
+    signal?.removeEventListener('abort',abort);
+  }
+}
+async function receiveModel(body,observe,progress,signal) {
+  progress('API 요청 시작');
+  const pending=fetch('https://api.openai.com/v1/responses',{method:'POST',
     headers:{Authorization:'Bearer '+process.env.OPENAI_API_KEY,'Content-Type':'application/json'},
-    body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
+    body:JSON.stringify(body),signal});
+  progress('API 응답 대기');
+  const response=await pending;
+  signal.throwIfAborted();
+  observe({httpStatus:response.status});
+  progress('응답 헤더 수신 · 본문 대기',{httpStatus:response.status});
   if (!response.ok) {
     const detail=(await response.json().catch(()=>({}))).error || {};
     const reason=[detail.code,detail.type,detail.param].filter(Boolean).join(' / ');
     observe({httpStatus:response.status,apiStatus:'http_error',reason});
     throw Error('OpenAI HTTP '+response.status+' · '+(reason||response.statusText));
   }
-  observe({httpStatus:response.status});
   const raw=await response.json();
+  signal.throwIfAborted();
+  progress('응답 본문 수신');
+  progress('구조화 응답 검증');
   const contents=(raw.output||[]).flatMap(x=>x.content||[]);
   const output=contents.filter(x=>x.type==='output_text').map(x=>x.text).join('');
   const refusal=contents.find(x=>x.type==='refusal');

@@ -1,9 +1,9 @@
 // Only the input column is extracted. Reference judgments never enter either model request.
 import {readFileSync,mkdirSync,mkdtempSync,appendFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {randomInt} from 'node:crypto';
-import {blank,confirm,consult,prepare,callModel,pack,root} from '../agent/core.mjs';
+import {blank,confirm,consult,prepare,callModel,pack,root,model,validateModelOptions,requestTimeoutMs} from '../agent/core.mjs';
 const rows=readFileSync(join(pack,'evals/test-cases.md'),'utf8').split(/\r?\n/).map(line=>line.match(/^\| (T\d\d) \| ([^|]+) \|/)).filter(Boolean);
 if(rows.length!==10) throw Error('평가 입력 10개를 확인하세요.');
 const material={
@@ -34,63 +34,92 @@ const ids=args.filter(a=>a!=='--live' && !/^--(?:condition|effort|max-output-tok
 if(ids.some(id=>!rows.some(r=>r[1]===id))) throw Error('T01~T10 중 선택하세요.');
 // A live run without a list must never expand to the full battery.
 const selected=ids.length?ids:live?['T02']:rows.map(r=>r[1]);
-const base=process.env.CBI_DATA_DIR || join(root,'.cbi-local');
+const base=resolve(process.env.CBI_DATA_DIR || join(root,'.cbi-local'));
 let folder;
 function record(name,row) {
   appendFileSync(join(folder,name+'.jsonl'),JSON.stringify(row)+'\n');
 }
 let calls=0;
-for(const [,id,request] of rows.filter(r=>selected.includes(r[1]))){
-  const start=blank(id);
-  start.teacherSources.push({title:'가상 교사 자료',kind:'교사 제공 · 미대조',text:material[id]});
-  if(id==='T07'){confirm(start,'G1','자원 이용은 생활 방식에 영향을 준다.');confirm(start,'G2','자원은 무조건 절약한다.');}
-  const inputs=[request];
-  if(id==='T03') inputs.push('추가 기록지를 만들 시간은 없어요. 원래 실험은 유지해 주세요.');
-  const order=conditions.length?[...conditions]:['A','B','C'];
-  for(let i=order.length-1;i>0;i--){
-    const j=randomInt(i+1);
-    [order[i],order[j]]=[order[j],order[i]];
+const controller=new AbortController();
+const interrupt=()=>controller.abort(new Error('사용자가 시험을 중단했습니다 (Ctrl+C).'));
+const started=Date.now();
+function progress(stage,details={}) {
+  const event={at:new Date().toISOString(),ms:Date.now()-started,stage,...details};
+  if(folder) record('progress',event);
+  console.log(event.at,stage,JSON.stringify(details));
+}
+async function run(){
+  validateModelOptions({effort,maxOutputTokens});
+  if(live){
+    console.log('시험 시작 ·',model,effort??'기본 추론','· 저장 위치',base);
+    mkdirSync(base,{recursive:true});
+    folder=mkdtempSync(join(base,'eval-'+Date.now()+'-'));
+    progress('결과 저장 폴더 생성',{folder,model,effort:effort??null,maxOutputTokens:maxOutputTokens??3000,
+      timeoutMs:requestTimeoutMs,selected,conditions:conditions.length?conditions:['A','B','C'],pid:process.pid});
+    process.on('SIGINT',interrupt);
   }
-  for(const [i,condition] of order.entries()){
-    let current=start;
-    for(const [step,q] of inputs.entries()){
-      const options={condition,effort,maxOutputTokens};
-      const p=prepare(current,q,options);
-      const {context,references}=JSON.parse(p.body.input);
-      if(references.some(r=>!/^(cases|knowledge)\//.test(r.file))) throw Error('검색 자료 경계 오류');
-      if(!live){
-        console.log(id,condition,'턴',step+1,p.body.model,effort??'기본 추론',p.body.max_output_tokens,references.map(r=>r.file).join(', ')||'참고 파일 0개',p.trace.payloadHash);
-        continue;
+  for(const [,id,request] of rows.filter(r=>selected.includes(r[1]))){
+    const start=blank(id);
+    start.teacherSources.push({title:'가상 교사 자료',kind:'교사 제공 · 미대조',text:material[id]});
+    if(id==='T07'){confirm(start,'G1','자원 이용은 생활 방식에 영향을 준다.');confirm(start,'G2','자원은 무조건 절약한다.');}
+    const inputs=[request];
+    if(id==='T03') inputs.push('추가 기록지를 만들 시간은 없어요. 원래 실험은 유지해 주세요.');
+    const order=conditions.length?[...conditions]:['A','B','C'];
+    for(let i=order.length-1;i>0;i--){
+      const j=randomInt(i+1);
+      [order[i],order[j]]=[order[j],order[i]];
+    }
+    for(const [i,condition] of order.entries()){
+      let current=start;
+      for(const [step,q] of inputs.entries()){
+        const options={condition,effort,maxOutputTokens};
+        const p=prepare(current,q,options);
+        const {context,references}=JSON.parse(p.body.input);
+        if(references.some(r=>!/^(cases|knowledge)\//.test(r.file))) throw Error('검색 자료 경계 오류');
+        if(!live){
+          console.log(id,condition,'턴',step+1,p.body.model,effort??'기본 추론',p.body.max_output_tokens,references.map(r=>r.file).join(', ')||'참고 파일 0개',p.trace.payloadHash);
+          continue;
+        }
+        const label=id+'-'+(i+1)+'-'+(step+1);
+        const previous=current;
+        const began=Date.now();
+        const audit={label,condition,requestedModel:p.body.model,requestedEffort:effort??null,
+          maxOutputTokens:p.body.max_output_tokens,sent:null,actualModel:null,apiStatus:null,usage:null,
+          modelAnswer:null,modelProposals:null,trace:p.trace};
+        try {
+          current=await consult(current,q,options,body=>{
+            audit.sent=body;
+            calls++;
+            progress('요청 준비 완료',{label,condition,model:body.model,effort:body.reasoning?.effort??null,
+              payloadHash:p.trace.payloadHash});
+            return callModel(body,details=>Object.assign(audit,details),{progress,signal:controller.signal});
+          });
+        } catch(error) {
+          record('blind',{label,input:context,status:'채점 제외'});
+          record('audit',{...audit,ms:Date.now()-began,error:error.message,evaluable:false,
+            confirmed:current.items,confirmedChanged:false,registered:[],candidateProcessing:'응답 전체 미채택'});
+          progress('결과 파일 저장',{label,evaluable:false});
+          throw error;
+        }
+        const turn=current.turns.at(-1);
+        record('blind',{label,input:context,answer:turn.answer,proposals:current.proposals});
+        record('audit',{...audit,trace:turn.trace,ms:turn.trace.ms,evaluable:true,
+          confirmed:current.items,confirmedChanged:!isDeepStrictEqual(previous.items,current.items),
+          registered:current.proposals.slice(previous.proposals.length),blocked:turn.trace.blocked});
+        progress('결과 파일 저장',{label,evaluable:true});
       }
-      const label=id+'-'+(i+1)+'-'+(step+1);
-      if(!folder){
-        mkdirSync(base,{recursive:true});
-        folder=mkdtempSync(join(base,'eval-'+Date.now()+'-'));
-      }
-      const previous=current;
-      const began=Date.now();
-      const audit={label,condition,requestedModel:p.body.model,requestedEffort:effort??null,
-        maxOutputTokens:p.body.max_output_tokens,sent:null,actualModel:null,apiStatus:null,usage:null,
-        modelAnswer:null,modelProposals:null,trace:p.trace};
-      try {
-        current=await consult(current,q,options,body=>{
-          audit.sent=body;
-          calls++;
-          return callModel(body,details=>Object.assign(audit,details));
-        });
-      } catch(error) {
-        record('blind',{label,input:context,status:'채점 제외'});
-        record('audit',{...audit,ms:Date.now()-began,error:error.message,evaluable:false,
-          confirmed:current.items,confirmedChanged:false,registered:[],candidateProcessing:'응답 전체 미채택'});
-        console.error('시험 중단 · '+folder);
-        throw error;
-      }
-      const turn=current.turns.at(-1);
-      record('blind',{label,input:context,answer:turn.answer,proposals:current.proposals});
-      record('audit',{...audit,trace:turn.trace,ms:turn.trace.ms,evaluable:true,
-        confirmed:current.items,confirmedChanged:!isDeepStrictEqual(previous.items,current.items),
-        registered:current.proposals.slice(previous.proposals.length),blocked:turn.trace.blocked});
     }
   }
+  if(live) progress('시험 종료',{calls,folder});
+  else console.log('무료 준비 점검 · 실제 호출 0회 · 교육적 채점 미실시');
 }
-console.log(live?'API 평가 시도 '+calls+'회 · '+folder:'무료 준비 점검 · 실제 호출 0회 · 교육적 채점 미실시');
+try {
+  await run();
+} catch(error) {
+  console.error('시험 오류 ·',error.message);
+  if(folder) progress('시험 오류',{error:error.message,calls});
+  // Final records use synchronous writes. A stalled socket must not keep the failed CLI alive.
+  process.exit(1);
+} finally {
+  process.removeListener('SIGINT',interrupt);
+}
