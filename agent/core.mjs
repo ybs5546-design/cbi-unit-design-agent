@@ -64,6 +64,9 @@ export function prepare(unit, request, options={}) {
     recent:unit.turns.slice(-4).map(t=>({request:t.request,answer:t.answer})), editTarget, intent:{primary:mode[0],...intent}, request
   };
   const sources=[];
+  if(unit.notes?.length) context.teacherNotes=unit.notes;
+  const rejected=unit.proposals.filter(p=>p.status==='미채택');
+  if(rejected.length) context.rejected=rejected;
   function include(relative){
     const content=read(join(pack,relative));
     sources.push({file:relative,hash:digest(content),content});
@@ -215,6 +218,7 @@ export function decide(unit,id,action) {
   const p=unit.proposals.find(p=>p.id===Number(id));
   if(!p || !['검토 중','보류'].includes(p.status)) throw Error('검토 가능한 제안 번호를 확인하세요.');
   if(action==='hold'){p.status='보류';return;}
+  if(action==='reject'){p.status='미채택';return;}
   if(action!=='accept') throw Error('알 수 없는 결정');
   if((unit.items[p.key]?.version||0)!==p.version) throw Error('제안 이후 원문이 바뀌었습니다. 최신 문장으로 다시 검토하세요.');
   confirm(unit,p.key,p.text,p.links);

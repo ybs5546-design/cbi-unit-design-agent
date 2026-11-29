@@ -1,12 +1,16 @@
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
+import {extname} from 'node:path';
+import {designSummary,designTurn,exportDesign} from './design-review.mjs';
 import {Store} from './store.mjs';
 import {prepare,consult,confirm,decide,validKey,modeNames,teacherDecision} from './core.mjs';
 
 const live=process.argv.includes('--live');
+const design=process.argv.includes('--design');
+const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000}:{};
 const store=new Store();
-let name='첫 단원', target=null, mode=null;
-store.open(name);
+let name=design?'':'첫 단원', target=null, mode=null;
+if(name) store.open(name);
 const help=`/unit 이름       단원 열기 또는 생성     /units 단원 목록
 /meta 교과 학년군     예: /meta 국어 1~2학년군
 /source 종류 | 자료명 | 본문   종류는 발췌 또는 해석. 발췌는 교사 제공·미대조
@@ -15,7 +19,9 @@ const help=`/unit 이름       단원 열기 또는 생성     /units 단원 목
 /target G2          수정 후보를 G2로 제한. /target 해제
 /mode 방향 탐색     작업 선택. /mode 자동
 /show              확정안·제안·자료 확인
-/accept 번호        제안 그대로 채택     /hold 번호 보류
+/accept 번호        제안 그대로 채택     /hold 번호 보류     /reject 번호 미채택
+/note 내용          이후에도 참고할 교사의 판단 근거·제약·쟁점
+/export             현재 단원 설계와 검토 기록 파일 출력
 /history           확정 변경 전후와 대화
 /trace             직전 실제 호출의 지침·참고 본문·사용량
 /preview 질문       무료로 호출 맥락 점검
@@ -26,22 +32,35 @@ const display=x=>console.log(typeof x==='string'?x:JSON.stringify(x,null,2));
 const input=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
 console.log(live?'실제 API 모드 · 질문마다 자료가 외부로 전송되고 비용이 발생할 수 있습니다.':'무료 점검 모드 · 지침과 참고 자료만 구성합니다. 모델 답변은 --live에서 생성됩니다.');
 console.log(help);
+if(design) console.log('공동 설계 · gpt-6.2-astra / high / 8000 / C · 저장 위치 '+store.folder+'\n/unit 단원명 으로 시작하거나 /units 로 이전 단원을 찾으세요.');
+function textFile(path){
+  path=path.replace(/^"(.*)"$/,'$1');
+  if(design && !['.txt','.md'].includes(extname(path).toLowerCase())) throw Error('UTF-8 .txt 또는 .md 파일을 선택하세요.');
+  return checkText(new TextDecoder('utf-8',{fatal:true}).decode(readFileSync(path)));
+}
+function checkText(text){
+  if(design && ((process.env.OPENAI_API_KEY && text.includes(process.env.OPENAI_API_KEY)) ||
+    /\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(text))) throw Error('인증 정보가 포함된 입력입니다. 해당 부분을 지운 후 사용하세요.');
+  return text;
+}
 function prompt(){if(process.stdin.isTTY) process.stdout.write('['+name+'] > ');}
 prompt();
 try{
   for await(const line of input){
     try{
-      const msg=line.trim();
+      const msg=checkText(line.trim());
       if(!msg){prompt();continue;}
       const split=msg.indexOf(' ');
       const cmd=split<0?msg:msg.slice(0,split);
       const arg=split<0?'':msg.slice(split+1).trim();
-      const {rev,unit}=store.load(name);
-      const save=()=>store.save(name,rev,unit);
+      const active=name?store.load(name):{};
+      const {rev,unit}=active;
+      const save=(detail={},updated=unit)=>store.save(name,rev,updated,design?{kind:cmd,detail}:undefined);
       if(cmd==='/quit') break;
       else if(cmd==='/help') display(help);
       else if(cmd==='/units') display(store.names());
-      else if(cmd==='/unit'){store.open(arg);name=arg;target=null;mode=null;display('현재 단원 '+name);}
+      else if(cmd==='/unit'){store.open(arg);name=arg;target=null;mode=null;if(design) store.event(name,'단원 열기',{});display('현재 단원 '+name);}
+      else if(!unit) throw Error('/unit 단원명 으로 단원을 먼저 여세요.');
       else if(cmd==='/mode'){
         if(arg!=='자동'&&!modeNames.includes(arg)) throw Error(modeNames.join(' / ')+' / 자동');
         mode=arg==='자동'?null:arg;display(mode||'자동');
@@ -51,40 +70,56 @@ try{
         target=arg==='해제'?null:arg;display(target||'제한 해제');
       }
       else if(cmd==='/meta'){
-        const [subject,grade]=arg.split(/\s+/);
+        const [,subject,grade]=arg.match(/^(\S+)\s+(.+)$/)??[];
         if(!subject||!grade) throw Error('/meta 국어 1~2학년군');
-        unit.meta={subject,grade};save();
+        unit.meta={subject,grade};save(unit.meta);
       }
       else if(cmd==='/source'||cmd==='/file'){
         const match=arg.match(/^(발췌|해석)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
         if(!match) throw Error('종류 | 자료명 | 본문 또는 경로가 필요합니다.');
         const [,kind,title,value]=match;
-        const text=cmd==='/file'?readFileSync(value,'utf8'):value;
+        const text=cmd==='/file'?textFile(value):value;
         if(!text.trim()||text.length>15000) throw Error('자료는 1~15000자로 나누어 입력하세요.');
-        unit.teacherSources.push({title,kind:kind==='발췌'?'교사 제공 발췌 · 미대조':'교사 해석',text});save();
+        unit.teacherSources.push({title,kind:kind==='발췌'?'교사 제공 발췌 · 미대조':'교사 해석',text});save({source:unit.teacherSources.at(-1)});display('자료 등록 · '+title);
       }
       else if(cmd==='/set'){
         const m=arg.match(/^(\S+)\s+(.+)$/);
         if(!m) throw Error('/set G1 확정 문장');
-        confirm(unit,m[1],m[2]);save();
+        confirm(unit,m[1],m[2]);save(unit.history.at(-1));display('확정 · '+m[1]);
       }
-      else if(cmd==='/hold'||cmd==='/accept'){decide(unit,arg,cmd.slice(1));save();display('반영했습니다.');}
-      else if(cmd==='/show') display({단원:name,조건:unit.meta,자료:unit.teacherSources,확정:unit.items,제안:unit.proposals});
+      else if(['/hold','/accept','/reject'].includes(cmd)){
+        const [id,...rest]=arg.split('|');
+        decide(unit,id.trim(),cmd.slice(1));
+        const p=unit.proposals.find(p=>p.id===Number(id));
+        const reason=rest.join('|').trim();
+        if(reason) (unit.notes??=[]).push({at:new Date().toISOString(),text:'#'+p.id+' '+p.key+' '+p.status+' · '+reason});
+        save({proposal:p,reason});display('반영했습니다.');
+      }
+      else if(cmd==='/note'){
+        if(!arg) throw Error('/note 뒤에 기억할 이유나 쟁점을 적어 주세요.');
+        const note={at:new Date().toISOString(),text:arg};(unit.notes??=[]).push(note);save(note);display('교사 메모를 기록했습니다.');
+      }
+      else if(cmd==='/export') display('검토 자료 저장 · '+exportDesign(store,unit));
+      else if(cmd==='/show') display(design?designSummary(unit):{단원:name,조건:unit.meta,자료:unit.teacherSources,확정:unit.items,제안:unit.proposals,교사메모:unit.notes??[]});
       else if(cmd==='/history') display({변경:unit.history,대화:unit.turns.map(({request,answer})=>({request,answer}))});
       else if(cmd==='/trace') display(unit.turns.at(-1)?.trace||'이 단원에서 완료된 호출이 없습니다.');
       else {
         if(cmd.startsWith('/')&&!['/askfile','/preview'].includes(cmd)) throw Error('/help에서 명령을 확인하세요.');
-        const request=cmd==='/askfile'?readFileSync(arg,'utf8'):cmd==='/preview'?arg:msg;
+        const request=cmd==='/askfile'?textFile(arg):cmd==='/preview'?arg:msg;
         if(!request.trim()) throw Error('질문을 입력하세요.');
         const decision=cmd==='/preview'?null:teacherDecision(unit,request);
         if(decision){
-          store.save(name,rev,decision);display({확정:decision.items,제안:decision.proposals});
+          save({request,confirmed:decision.items,proposals:decision.proposals},decision);display({확정:decision.items,제안:decision.proposals});
         }else if(!live||cmd==='/preview'){
-          const prepared=prepare(unit,request,{target,mode});
-          display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
+          const prepared=prepare(unit,request,{...profile,target,mode});
+          if(design) display({무료점검:true,단원:name,모델:prepared.body.model,추론:profile.effort,
+            주된요청:prepared.mode,자료:unit.teacherSources.map(s=>s.title),참고:prepared.trace.sources.map(s=>s.file),
+            최근대화수:Math.min(4,unit.turns.length),교사메모수:unit.notes?.length??0});
+          else display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
         } else{
-          const next=await consult(unit,request,{target,mode});
-          store.save(name,rev,next);
+          const options={...profile,target,mode};
+          const next=design?await designTurn(store,name,rev,unit,request,options,input):await consult(unit,request,options);
+          if(!design) store.save(name,rev,next);
           display(next.turns.at(-1).answer);
           for(const p of next.proposals.slice(unit.proposals.length)) display('검토 후보 #'+p.id+' · '+p.key+' · '+p.text);
           if(next.proposals.length>unit.proposals.length) display('사용 안내 · /accept 번호로 채택하거나 /hold 번호로 보류할 수 있습니다.');
