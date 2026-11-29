@@ -29,7 +29,11 @@ export async function designTurn(store,name,rev,unit,question,options,input){
     log('교육과정 근거 조회',curriculum);
     console.log('교육과정 · '+curriculum.status+' · '+curriculum.records.map(s=>s.code).join(' '));
     const next=await consult(unit,question,{...options,curriculum},body=>{
-      log('전송 준비',{body});
+      if(options.readings?.length){
+        const auditInput=JSON.parse(body.input);
+        auditInput.context.attachmentReadings=options.readings.map(({id,analyzedAt})=>({id,analyzedAt}));
+        log('전송 준비',{body:{...body,input:JSON.stringify(auditInput)},attachmentContentsOmitted:true});
+      }else log('전송 준비',{body});
       return callModel(body,data=>Object.assign(observed,data),{signal:controller.signal,progress:(stage,details)=>{
         log(stage,details);console.log(stage);
       }});

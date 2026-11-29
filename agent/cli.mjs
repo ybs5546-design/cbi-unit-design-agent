@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {extname} from 'node:path';
 import {designSummary,designTurn,exportDesign,unitEvidence} from './design-review.mjs';
 import {randomUUID} from 'node:crypto';
+import {Attachments,attachmentType} from './attachments.mjs';
 import {Store} from './store.mjs';
 import {prepare,consult,confirm,decide,validKey,modeNames,teacherDecision} from './core.mjs';
 
@@ -10,6 +11,7 @@ const live=process.argv.includes('--live');
 const design=process.argv.includes('--design');
 const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000}:{};
 const store=new Store();
+const files=design?new Attachments(store):null;
 let name=design?'':'첫 단원', target=null, mode=null;
 if(name) store.open(name);
 const help=`/unit 이름       단원 열기 또는 생성     /units 단원 목록
@@ -33,6 +35,7 @@ const display=x=>console.log(typeof x==='string'?x:JSON.stringify(x,null,2));
 const input=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
 console.log(live?'실제 API 모드 · 질문마다 자료가 외부로 전송되고 비용이 발생할 수 있습니다.':'무료 점검 모드 · 지침과 참고 자료만 구성합니다. 모델 답변은 --live에서 생성됩니다.');
 console.log(help);
+if(design) console.log('/file 첨부 | 자료명 | 경로  무료 PDF·PNG·JPEG 등록 · /files 목록 · /reading 번호 분석 보기\n/analyze 번호 유료 최초 분석 · /reanalyze 번호 유료 재분석 · /removefile 번호 로컬 원본과 분석 삭제');
 if(design) console.log('공동 설계 · gpt-6.2-astra / high / 8000 / C · 저장 위치 '+store.folder+'\n/unit 단원명 으로 시작하거나 /units 로 이전 단원을 찾으세요.');
 function textFile(path){
   path=path.replace(/^"(.*)"$/,'$1');
@@ -74,6 +77,27 @@ try{
         const [,subject,grade]=arg.match(/^(\S+)\s+(.+)$/)??[];
         if(!subject||!grade) throw Error('/meta 국어 1~2학년군');
         unit.meta={subject,grade};save(unit.meta);
+      }
+      else if(design && cmd==='/file' && (arg.startsWith('첨부') || attachmentType(arg.split('|').at(-1).trim().replace(/^"(.*)"$/,'$1')))){
+        const m=arg.match(/^(?:첨부|발췌)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
+        if(!m) throw Error('/file 첨부 | 자료명 | 경로');
+        const id=await files.register(name,m[1],m[2].trim().replace(/^"(.*)"$/,'$1'));
+        display('로컬 등록 · 파일 #'+id+' · 아직 전송하지 않았습니다.');
+      }
+      else if(design && cmd==='/files') display(files.list(name));
+      else if(design && ['/reading','/analyze','/reanalyze','/removefile'].includes(cmd)){
+        if(!/^\d+$/.test(arg)) throw Error('현재 단원의 파일 번호를 입력하세요.');
+        const id=Number(arg);
+        if(cmd==='/reading') display(files.result(name,id)??'아직 분석되지 않았습니다.');
+        else if(cmd==='/removefile'){files.remove(name,id);display('로컬 첨부 원본과 분석을 삭제했습니다.');}
+        else if(!live) display('무료 모드 · 파일 전송 0회. 비용을 확인한 뒤 --live에서 같은 명령으로 분석하세요.');
+        else{
+          const controller=new AbortController();
+          const abort=()=>controller.abort(new Error('교사가 분석을 중단했습니다.'));
+          input.on('SIGINT',abort);process.on('SIGINT',abort);
+          try{display(await files.analyze(name,id,{again:cmd==='/reanalyze',signal:controller.signal,progress:display}));}
+          finally{input.removeListener('SIGINT',abort);process.removeListener('SIGINT',abort);}
+        }
       }
       else if(cmd==='/source'||cmd==='/file'){
         const match=arg.match(/^(발췌|해석)\s*\|\s*([^|]+?)\s*\|\s*(.+)$/);
@@ -121,13 +145,14 @@ try{
               log('교육과정 무료 점검',{status:curriculum.status,reason:curriculum.reason});
             }catch(error){log('무료 점검 실패',{error:error.message});throw error;}
           }
-          const prepared=prepare(unit,request,{...profile,target,mode,curriculum});
+          const readings=files?.context(name,request);
+          const prepared=prepare(unit,request,{...profile,target,mode,curriculum,readings});
           if(design) display({무료점검:true,단원:name,모델:prepared.body.model,추론:profile.effort,
-            주된요청:prepared.mode,교육과정:curriculum,자료:unit.teacherSources.map(s=>s.title),참고:prepared.trace.sources.map(s=>s.file),
+            주된요청:prepared.mode,교육과정:curriculum,자료:unit.teacherSources.map(s=>s.title),첨부판독:readings.map(f=>f.id),참고:prepared.trace.sources.map(s=>s.file),
             최근대화수:Math.min(4,unit.turns.length),교사메모수:unit.notes?.length??0});
           else display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
         } else{
-          const options={...profile,target,mode};
+          const options={...profile,target,mode,readings:files?.context(name,request)};
           const next=design?await designTurn(store,name,rev,unit,request,options,input):await consult(unit,request,options);
           if(!design) store.save(name,rev,next);
           display(next.turns.at(-1).answer);

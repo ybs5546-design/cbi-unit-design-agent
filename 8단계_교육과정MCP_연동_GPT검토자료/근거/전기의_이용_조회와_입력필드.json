@@ -1,0 +1,122 @@
+{
+  "자료성격": "이전 실제 MCP 응답에 나타난 필드를 설치본 0.5.1의 동일 코드와 대조해 발췌. 당시 raw 이벤트 파일이나 이번 재실행 로그가 아님. 모델 입력은 포함 필드의 발췌이며 완전한 전송 body가 아님.",
+  "단원검색": {
+    "total": 4,
+    "name": "search_standards",
+    "arguments": {
+      "query": "전기의 이용",
+      "subject": "과학"
+    }
+  },
+  "원문출처": {
+    "id": "kr-ncic-science-pdf-2022",
+    "name": "교육부 고시 제2022-33호 [별책9] 과학과 교육과정.pdf",
+    "url": "https://ncic.re.kr/inv/org/download.do?year=2022&seq=10003551&orgType=ogi4"
+  },
+  "결과": [
+    {
+      "get_standard_반환필드": {
+        "code": "[6과15-01]",
+        "unit": "전기의 이용",
+        "subjectKorean": "과학",
+        "gradeBand": "5-6",
+        "domainKorean": "운동과 에너지",
+        "officialText": "전지와 전구, 전선을 연결하여 전구에 불을 켜보고, 불이 켜지는 전기 회로의 특징을 말 할 수 있다.",
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ],
+        "verificationStatus": "official-source-checked"
+      },
+      "모델입력_선택필드": {
+        "provider": "curriculum-kr",
+        "code": "[6과15-01]",
+        "text": "전지와 전구, 전선을 연결하여 전구에 불을 켜보고, 불이 켜지는 전기 회로의 특징을 말 할 수 있다.",
+        "inquiryActivities": "",
+        "location": [
+          "pdftotext lines 1693-1694"
+        ],
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ]
+      }
+    },
+    {
+      "get_standard_반환필드": {
+        "code": "[6과15-02]",
+        "unit": "전기의 이용",
+        "subjectKorean": "과학",
+        "gradeBand": "5-6",
+        "domainKorean": "운동과 에너지",
+        "officialText": "전지 한 개를 연결한 전기 회로와 전지 두 개를 직렬연결한 전기 회로의 특징을 비교할 수 있다.",
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ],
+        "verificationStatus": "official-source-checked"
+      },
+      "모델입력_선택필드": {
+        "provider": "curriculum-kr",
+        "code": "[6과15-02]",
+        "text": "전지 한 개를 연결한 전기 회로와 전지 두 개를 직렬연결한 전기 회로의 특징을 비교할 수 있다.",
+        "inquiryActivities": "",
+        "location": [
+          "pdftotext lines 1695-1696"
+        ],
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ]
+      }
+    },
+    {
+      "get_standard_반환필드": {
+        "code": "[6과15-03]",
+        "unit": "전기의 이용",
+        "subjectKorean": "과학",
+        "gradeBand": "5-6",
+        "domainKorean": "운동과 에너지",
+        "officialText": "전자석을 만들어 전자석의 성질을 탐색하고 전자석이 사용되는 예를 조사할 수 있다.",
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ],
+        "verificationStatus": "official-source-checked"
+      },
+      "모델입력_선택필드": {
+        "provider": "curriculum-kr",
+        "code": "[6과15-03]",
+        "text": "전자석을 만들어 전자석의 성질을 탐색하고 전자석이 사용되는 예를 조사할 수 있다.",
+        "inquiryActivities": "",
+        "location": [
+          "pdftotext line 1697"
+        ],
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ]
+      }
+    },
+    {
+      "get_standard_반환필드": {
+        "code": "[6과15-04]",
+        "unit": "전기의 이용",
+        "subjectKorean": "과학",
+        "gradeBand": "5-6",
+        "domainKorean": "운동과 에너지",
+        "officialText": "전기를 효율적이고 안전하게 사용하는 방법을 조사하여 실천 계획을 세우고 일상생활에서 실천할 수 있다. <탐구 활동> • 전구에 불이 켜지는 전기 회로와 불이 켜지지 않는 전기 회로 비교하기 • 전지 한 개를 연결한 전기 회로와 전지 두 개를 직렬연결한 전기 회로에서 전구의 밝기 비교하기 • 전자석의 성질을 영구 자석과 비교하여 탐색하기",
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ],
+        "verificationStatus": "official-source-checked"
+      },
+      "모델입력_선택필드": {
+        "provider": "curriculum-kr",
+        "code": "[6과15-04]",
+        "text": "전기를 효율적이고 안전하게 사용하는 방법을 조사하여 실천 계획을 세우고 일상생활에서 실천할 수 있다.",
+        "inquiryActivities": "• 전구에 불이 켜지는 전기 회로와 불이 켜지지 않는 전기 회로 비교하기 • 전지 한 개를 연결한 전기 회로와 전지 두 개를 직렬연결한 전기 회로에서 전구의 밝기 비교하기 • 전자석의 성질을 영구 자석과 비교하여 탐색하기",
+        "location": [
+          "pdftotext lines 1698-1699"
+        ],
+        "sourceRefs": [
+          "kr-ncic-science-pdf-2022"
+        ]
+      }
+    }
+  ]
+}
