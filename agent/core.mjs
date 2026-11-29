@@ -64,6 +64,11 @@ export function prepare(unit, request, options={}) {
     recent:unit.turns.slice(-4).map(t=>({request:t.request,answer:t.answer})), editTarget, intent:{primary:mode[0],...intent}, request
   };
   const sources=[];
+  if(options.curriculum){
+    const {records,materialHash,question:lookupQuestion,...lookup}=options.curriculum;
+    context.officialSources.push(...records);
+    context.curriculumLookup=lookup;
+  }
   if(unit.notes?.length) context.teacherNotes=unit.notes;
   const rejected=unit.proposals.filter(p=>p.status==='미채택');
   if(rejected.length) context.rejected=rejected;
@@ -82,6 +87,7 @@ export function prepare(unit, request, options={}) {
     const ranked=cases.map(f=>({f,rank:clues.reduce((n,c,i)=>n+(caseTags[Number(f.slice(0,2))-1].test(c)?[8,4,2,1][i]:0),0)}));
     for(const {f} of ranked.filter(x=>x.rank>0).sort((a,b)=>b.rank-a.rank).slice(0,2)) include('cases/'+f);
   }
+  if(options.curriculum) instructions+='\n교육과정 수록문·출처, 그 근거에서 도출한 교육적 해석, 교사와 협의할 잠정 설계안을 표현상 구별한다. 국가 교육과정에 명시된 내용은 확인한 범위에서만 인용한다. 교과 핵심 아이디어와 성취기준을 단원 핵심 아이디어나 일반화로 그대로 치환하지 않는다. 요청에 맞게 학생이 자료와 탐구 경험에서 발견할 개념 관계, 질문·평가·전이의 적절성을 전문 지식의 판단 기준으로 설명한다. 해설·내용체계표·교수학습 및 평가 방향의 원문이 없으면 공식 문구를 추정하지 않고 필요한 발췌를 특정한다.';
   const format={type:'json_schema',name:'consultation',strict:true,schema:{
     type:'object',additionalProperties:false,required:['answer','proposals'],properties:{
       answer:{type:'string'},proposals:{type:'array',items:{type:'object',additionalProperties:false,
@@ -95,6 +101,7 @@ export function prepare(unit, request, options={}) {
   if(options.effort!==undefined) body.reasoning={effort:options.effort};
   if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
   return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,promptVersion:'v0.6',
+    ...(options.curriculum?{curriculumGuidance:'근거 구분 v1'}:{}),
     origin:condition==='A'?'기본 모델':'전문 에이전트',instructions,instructionHash:digest(instructions),
     sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
     payloadHash:digest(JSON.stringify(body))}};
@@ -171,7 +178,7 @@ export async function consult(unit,request,options={},provider=callModel) {
       !p.links.every(link=>typeof link==='string'))) throw Error('응답 형식 오류');
   const codes=JSON.stringify(result).match(/\d{1,2}[가-힣]{1,8}\d{2}-\d{2}/g)||[];
   const verified=JSON.parse(prepared.body.input).context.officialSources;
-  if(codes.some(code=>!verified.some(s=>s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
+  if(codes.some(code=>!verified.some(s=>s.code?s.code.replace(/^\[|\]$/g,'')===code:s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
   const scoped=result.proposals.filter(p=>!scope.protectedKeys.some(k=>covers(k,p.key)) &&
     (!scope.editKeys.length || scope.editKeys.some(k=>k===p.key ||
       (k==='일반화' && /^G\d+$/.test(p.key)) || (k==='질문' && /^Q\d+$/.test(p.key)))));

@@ -1,7 +1,8 @@
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
 import {extname} from 'node:path';
-import {designSummary,designTurn,exportDesign} from './design-review.mjs';
+import {designSummary,designTurn,exportDesign,unitEvidence} from './design-review.mjs';
+import {randomUUID} from 'node:crypto';
 import {Store} from './store.mjs';
 import {prepare,consult,confirm,decide,validKey,modeNames,teacherDecision} from './core.mjs';
 
@@ -111,9 +112,18 @@ try{
         if(decision){
           save({request,confirmed:decision.items,proposals:decision.proposals},decision);display({확정:decision.items,제안:decision.proposals});
         }else if(!live||cmd==='/preview'){
-          const prepared=prepare(unit,request,{...profile,target,mode});
+          let curriculum;
+          if(design){
+            const attempt=randomUUID();
+            const log=(kind,details)=>store.event(name,kind,{attempt,preview:true,...details});
+            try{
+              ({curriculum}=await unitEvidence(store,name,rev,unit,request,undefined,log));
+              log('교육과정 무료 점검',{status:curriculum.status,reason:curriculum.reason});
+            }catch(error){log('무료 점검 실패',{error:error.message});throw error;}
+          }
+          const prepared=prepare(unit,request,{...profile,target,mode,curriculum});
           if(design) display({무료점검:true,단원:name,모델:prepared.body.model,추론:profile.effort,
-            주된요청:prepared.mode,자료:unit.teacherSources.map(s=>s.title),참고:prepared.trace.sources.map(s=>s.file),
+            주된요청:prepared.mode,교육과정:curriculum,자료:unit.teacherSources.map(s=>s.title),참고:prepared.trace.sources.map(s=>s.file),
             최근대화수:Math.min(4,unit.turns.length),교사메모수:unit.notes?.length??0});
           else display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
         } else{

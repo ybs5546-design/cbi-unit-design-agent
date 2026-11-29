@@ -2,7 +2,18 @@ import {mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {consult,callModel} from './core.mjs';
+import {curriculumForTurn} from './curriculum-mcp.mjs';
 
+// Persist evidence independently of a later provider failure or an interrupted generation.
+export async function unitEvidence(store,name,rev,unit,question,signal,log){
+  const curriculum=await curriculumForTurn(unit,question,signal,log);
+  if(curriculum.scope && curriculum.reason!=='단원 근거 재사용'){
+    const updated={...unit,curriculumEvidence:curriculum};
+    store.save(name,rev,updated,{kind:'단원 교육과정 근거 저장',detail:{reason:curriculum.reason,codes:curriculum.records.map(s=>s.code)}});
+    return {unit:updated,rev:rev+1,curriculum};
+  }
+  return {unit,rev,curriculum};
+}
 export async function designTurn(store,name,rev,unit,question,options,input){
   const attempt=randomUUID(), started=Date.now(), controller=new AbortController();
   const interrupt=()=>controller.abort(new Error('교사가 요청을 중단했습니다.'));
@@ -12,7 +23,12 @@ export async function designTurn(store,name,rev,unit,question,options,input){
   const log=(kind,detail)=>store.event(name,kind,{attempt,revision:rev,...detail});
   try{
     log('교사 질문',{question});
-    const next=await consult(unit,question,options,body=>{
+    const evidence=await unitEvidence(store,name,rev,unit,question,controller.signal,log);
+    ({unit,rev}=evidence);
+    const {curriculum}=evidence;
+    log('교육과정 근거 조회',curriculum);
+    console.log('교육과정 · '+curriculum.status+' · '+curriculum.records.map(s=>s.code).join(' '));
+    const next=await consult(unit,question,{...options,curriculum},body=>{
       log('전송 준비',{body});
       return callModel(body,data=>Object.assign(observed,data),{signal:controller.signal,progress:(stage,details)=>{
         log(stage,details);console.log(stage);
