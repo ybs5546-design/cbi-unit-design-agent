@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {blank,prepare,confirm,consult,root,teacherDecision} from '../agent/core.mjs';
+import {blank,prepare,confirm,consult,root} from '../agent/core.mjs';
 
 const cases=[
   ['일반화 1은 확정했고 일반화 2만 수정해 줘.','부분 수정',['G2'],['G1']],
@@ -32,7 +32,6 @@ for(const [q,mode,edits,protect] of cases){
 test('모호한 지시·명시 대상 충돌·복합 결정은 호출과 저장 전에 확인',async()=>{
   const u=blank('단원');
   for(const [q,options] of [['둘 중 하나만 고쳐',{}],['G1은 유지하고 G2만 고쳐',{target:'G1'}],['G1은 확정하고 G2는 보류해 줘',{}]]){
-    assert.equal(teacherDecision(u,q),null);
     let calls=0;
     await assert.rejects(consult(u,q,options,()=>{calls++;}),/결정|항목/);
     assert.equal(calls,0);assert.deepEqual(u,blank('단원'));

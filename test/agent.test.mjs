@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {blank,prepare,consult,confirm,decide,teacherDecision,root,callModel} from '../agent/core.mjs';
+import {blank,prepare,consult,confirm,decide,root,callModel} from '../agent/core.mjs';
 import {Store} from '../agent/store.mjs';
 const candidate=(key,text)=>({key,text,links:[]});
 const mock=(...proposals)=>async()=>({result:{answer:'모의 응답',proposals},actualModel:'mock',usage:{}});
@@ -35,14 +35,16 @@ test('G2만 제안·보류·명시적 채택, 후속 질문에 G1 원문 유지'
   const next=await consult(unit,'G2만 수정',{},mock(candidate('G1','월권'),candidate('G2','새 관계')));
   assert.equal(next.proposals.length,1);assert.equal(next.items.G2.text,'기존');
   decide(next,1,'hold');
-  const accepted=teacherDecision(next,'그 추천문 그대로 G2로 확정해 줘');
+  await assert.rejects(consult(next,'그 추천문 그대로 G2로 확정해 줘',{},mock()),/\/accept/);
+  assert.equal(next.items.G2.text,'기존');
+  const accepted=structuredClone(next);decide(accepted,1,'accept');
   const ctx=JSON.parse(prepare(accepted,'이제 어떻게 연결할까?').body.input).context;
   assert.equal(ctx.confirmed.G1.text,g1);assert.equal(ctx.confirmed.G2.text,'새 관계');
   assert.equal(accepted.history.at(-1).previous.text,'기존');assert.equal(accepted.proposals[0].status,'채택');
 });
 test('오래되거나 복수인 제안은 자동 채택하지 않음',async()=>{
   const next=await consult(blank('단원'),'렌즈를 보자',{},mock(candidate('G2','하나'),candidate('G2','둘')));
-  assert.throws(()=>teacherDecision(next,'G2 확정'),/특정/);
+  await assert.rejects(consult(next,'G2 확정',{},mock()),/\/accept/);
   confirm(next,'G2','직접 수정');assert.throws(()=>decide(next,1,'accept'),/최신/);
 });
 test('근거 없는 코드·잘못된 형식·API 실패 시 원본 불변',async()=>{
@@ -98,7 +100,7 @@ test('CLI 유료 모드 전 과정 (네트워크 대체) · 응답 → 부분 �
   };`);
   const env={...process.env,CBI_DATA_DIR:dir,OPENAI_API_KEY:'local-fixture'};
   const run=input=>spawnSync(process.execPath,['--import',pathToFileURL(shim).href,'agent/cli.mjs','--live'],{cwd:root,input,env,encoding:'utf8'});
-  const first=run('/unit A\n/set G1 고정 원문\nG2만 수정해 줘\nG2 확정해 줘\n/quit\n');
+  const first=run('/unit A\n/set G1 고정 원문\nG2만 수정해 줘\nG2 확정해 줘\n/hold 1\n/accept 1\n/quit\n');
   assert.equal(first.status,0);assert.match(first.stdout,/모의 교사 응답/);
   assert.doesNotMatch(first.stderr,/처리 안내/);
   const second=run('/unit A\n/show\n/unit B\n/show\n/quit\n');

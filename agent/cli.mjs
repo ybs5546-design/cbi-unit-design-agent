@@ -5,8 +5,9 @@ import {designSummary,designTurn,exportDesign,unitEvidence} from './design-revie
 import {randomUUID} from 'node:crypto';
 import {Attachments,attachmentType} from './attachments.mjs';
 import {Store} from './store.mjs';
-import {prepare,consult,confirm,decide,validKey,modeNames,teacherDecision} from './core.mjs';
+import {prepare,consult,confirm,decide,validKey,modeNames} from './core.mjs';
 
+import {decisionRoute,decisionGuide} from './intent.mjs';
 const live=process.argv.includes('--live');
 const design=process.argv.includes('--design');
 const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000}:{};
@@ -132,10 +133,10 @@ try{
         if(cmd.startsWith('/')&&!['/askfile','/preview'].includes(cmd)) throw Error('/help에서 명령을 확인하세요.');
         const request=cmd==='/askfile'?textFile(arg):cmd==='/preview'?arg:msg;
         if(!request.trim()) throw Error('질문을 입력하세요.');
-        const decision=cmd==='/preview'?null:teacherDecision(unit,request);
-        if(decision){
-          save({request,confirmed:decision.items,proposals:decision.proposals},decision);display({확정:decision.items,제안:decision.proposals});
-        }else if(!live||cmd==='/preview'){
+        const route=decisionRoute(request);
+        if(route!=='consult') display(decisionGuide);
+        if(route==='commands'){prompt();continue;}
+        if(!live||cmd==='/preview'){
           let curriculum;
           if(design){
             const attempt=randomUUID();

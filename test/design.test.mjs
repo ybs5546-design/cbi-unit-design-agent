@@ -102,3 +102,41 @@ test('자료 없는 요청·미지원 파일·인증정보·불완전 응답 후
   assert.deepEqual(JSON.parse(body.input).context.officialSources,[]);
   assert.doesNotMatch(JSON.stringify(events),/test-design-secret/);
 });
+
+test('교사의 자연어 검토와 명령 전용 결정 · 실제 CLI와 모의 모델',t=>{
+  const {dir,run}=session(t);
+  const requests=[
+    '아직 핵심 아이디어를 확정하지 말고 다양한 가능성을 검토해 줘.',
+    "개념렌즈는 '기능'으로 설정하면 좋을 것 같아. 교육적으로 타당한지 검토해 줘.",
+    '일반화 1: 전기의 다양한 성질과 작동 원리는 생활에 필요한 여러 가지 기능을 구현하는 데 활용된다. 이 문장을 검토해 줘.',
+    '내가 제안한 일반화가 적절한지 살펴보고 수정 문장을 제안해 줘.',
+    '이 문장을 일반화 2로 사용하면 어떨까?',
+    '일반화 1은 유지하고 일반화 2의 수정 방향만 검토해 줘.',
+    "'확정한다'라는 표현을 사용하는 것이 적절한지 검토해 줘.",
+    "이번에는 개념렌즈와 일반화, 단원 핵심 아이디어에 대한 전문적인 컨설팅을 부탁하고 싶어. 앞선 대화에서 논의한 개념렌즈 '기능'과 두 개의 일반화 구조를 바탕으로 다음 두 문장의 교육적 적절성을 검토해 줘. 일반화 1: 전기의 다양한 성질과 작동 원리는 생활에 필요한 여러 가지 기능을 구현하는 데 활용된다. 일반화 2: 전기를 이용하는 인간의 선택은 전기 사용의 효율성과 안전성에 영향을 미친다. 나는 일반화가 개별적인 탐구 결과를 모두 담기보다는 학생들이 여러 탐구 경험을 통해 도달할 개념적 관계를 명료하고 간결하게 드러내는 것이 중요하다고 생각해. 두 문장이 교육과정과 개념렌즈 '기능'을 충실하게 반영하는지, 각각 담당하는 개념적 이해가 명확하며 서로 논리적으로 연결되는지 살펴봐 줘. 보완이 필요한 부분은 구체적인 이유와 함께 수정 문장으로 제안해 줘. 그리고 두 일반화를 바탕으로 단원 핵심 아이디어도 고민해 줘. 단원 핵심 아이디어는 두 일반화를 단순히 연결한 문장이 아니라 전기의 성질과 원리를 이해하고 활용하는 것이 인간의 삶에서 어떤 의미와 가치를 갖는지를 드러내는 상위 수준의 개념적 이해였으면 좋겠어. 이번에는 새로운 탐구 활동이나 차시별 수업보다 개념적 이해의 구조와 문장 자체의 완성도를 중심으로 검토해 줘.",
+  ];
+  const file=join(dir,'검토 질문.txt');
+  writeFileSync(file,requests.at(-1));
+  const mixed='G2는 보류하고 핵심 아이디어를 검토해 줘.';
+  const only='그 추천문 그대로 G2로 확정해 줘';
+  const pure=run(['/unit A','/set G1 기존 확정안','G2만 수정',only,'G2 보류해 줘','G2를 거절해 줘']);
+  assert.doesNotMatch(pure.stderr,/처리 안내/);
+  assert.equal(pure.stdout.split('설계 결정을 기록하려면').length-1,3);
+  const result=run(['/unit A',...requests.slice(0,-1),'/askfile '+file,mixed]);
+  assert.doesNotMatch(result.stderr,/처리 안내/);
+  assert.equal(result.stdout.split('설계 결정을 기록하려면').length-1,1);
+  const store=new Store(join(dir,'design'));
+  try{
+    const u=store.load('A').unit;
+    assert.deepEqual(u.turns.map(t=>t.request),['G2만 수정',...requests,mixed]);
+    assert.equal(store.events('A').filter(e=>e.kind==='API 요청 시작').length,u.turns.length);
+    assert.deepEqual(Object.keys(u.items),['G1']);
+    assert.equal(u.items.G1.text,'기존 확정안');
+    assert.equal(u.proposals[0].status,'검토 중');
+    const decisions=run(['/unit A','/hold 1','/reject 1','G2만 수정','/accept 2']);
+    assert.doesNotMatch(decisions.stderr,/처리 안내/);
+    const updated=store.load('A').unit;
+    assert.deepEqual(updated.proposals.map(p=>p.status),['미채택','채택']);
+    assert.equal(updated.items.G2.text,'검토 문장');
+  }finally{store.close();}
+});

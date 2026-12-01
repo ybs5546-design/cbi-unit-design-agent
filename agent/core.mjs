@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import {interpret,covers} from './intent.mjs';
+import {interpret,covers,decisionGuide} from './intent.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const pack = resolve(root, process.env.CBI_PACKAGE || 'cbi-agent-v1/cbi-agent-v1');
@@ -178,7 +178,7 @@ export async function consult(unit,request,options={},provider=callModel) {
   const prepared=prepare(unit,request,options);
   const scope=prepared.intent;
   if(scope.ambiguous) throw Error('수정할 항목과 보호할 항목을 구분해 주세요. 기존 /target과 충돌하면 해제하세요. 결정은 반영되지 않았습니다.');
-  if(scope.needsDecision) throw Error('결정 요청은 /show에서 후보를 확인해 /accept 번호 또는 /hold 번호로 개별 처리하세요. 이번 요청에서 반영한 결정은 없습니다.');
+  if(scope.needsDecision) throw Error(decisionGuide);
   const start=Date.now();
   const {result,usage,actualModel}=await provider(prepared.body);
   if(typeof result?.answer!=='string' || !result.answer.trim() || Object.keys(result).length!==2 ||
@@ -218,17 +218,6 @@ export function confirm(unit,key,text,links=[]) {
   const current={text,links,version:(previous?.version||0)+1};
   unit.items[key]=current;
   unit.history.push({at:new Date().toISOString(),key,previous,current});
-}
-// Only an unambiguous decision about one existing proposal may skip model inference.
-export function teacherDecision(unit,request) {
-  const match=request.trim().match(/^(?:그\s*(?:추천문|제안|문장)(?:을|를)?\s*(?:그대로\s*)?)?([GQ]\d+)(?:을|를|로|는|은)?\s*(?:이대로\s*|그대로\s*)?(확정|채택|보류)(?:해\s*(?:줘|주세요)|하자|할게요?)?[.!。]?$/i);
-  if(!match) return null;
-  const key=match[1].toUpperCase();
-  const candidates=unit.proposals.filter(p=>p.key===key && ['검토 중','보류'].includes(p.status) && p.version===(unit.items[key]?.version||0));
-  if(candidates.length!==1) throw Error('현재 제안이 하나로 특정되지 않습니다. /show 후 /accept 번호 또는 /set 항목 원문을 사용하세요.');
-  const next=structuredClone(unit);
-  decide(next,candidates[0].id,match[2]==='보류'?'hold':'accept');
-  return next;
 }
 export function decide(unit,id,action) {
   const p=unit.proposals.find(p=>p.id===Number(id));
