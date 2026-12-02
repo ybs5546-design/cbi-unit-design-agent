@@ -10,7 +10,7 @@ import {prepare,consult,confirm,decide,validKey,modeNames} from './core.mjs';
 import {decisionRoute,decisionGuide} from './intent.mjs';
 const live=process.argv.includes('--live');
 const design=process.argv.includes('--design');
-const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000}:{};
+const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000,selfReview:!process.argv.includes('--legacy')}:{};
 const store=new Store();
 const files=design?new Attachments(store):null;
 let name=design?'':'첫 단원', target=null, mode=null;
