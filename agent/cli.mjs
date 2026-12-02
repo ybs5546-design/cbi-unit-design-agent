@@ -1,7 +1,7 @@
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
 import {extname} from 'node:path';
-import {designSummary,designTurn,exportDesign,unitEvidence} from './design-review.mjs';
+import {designSummary,designTurn,exportDesign,unitEvidence,savedDraft} from './design-review.mjs';
 import {randomUUID} from 'node:crypto';
 import {Attachments,attachmentType} from './attachments.mjs';
 import {Store} from './store.mjs';
@@ -10,7 +10,9 @@ import {prepare,consult,confirm,decide,validKey,modeNames} from './core.mjs';
 import {decisionRoute,decisionGuide} from './intent.mjs';
 const live=process.argv.includes('--live');
 const design=process.argv.includes('--design');
-const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000,selfReview:!process.argv.includes('--legacy')}:{};
+const expert=process.argv.includes('--expert-review');
+if(expert && (!design || process.argv.includes('--legacy'))) throw Error('--expert-review는 공동 설계에서 --legacy 없이 사용하세요.');
+const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000,selfReview:!process.argv.includes('--legacy'),expert}:{};
 const store=new Store();
 const files=design?new Attachments(store):null;
 let name=design?'':'첫 단원', target=null, mode=null;
@@ -36,6 +38,7 @@ const display=x=>console.log(typeof x==='string'?x:JSON.stringify(x,null,2));
 const input=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
 console.log(live?'실제 API 모드 · 질문마다 자료가 외부로 전송되고 비용이 발생할 수 있습니다.':'무료 점검 모드 · 지침과 참고 자료만 구성합니다. 모델 답변은 --live에서 생성됩니다.');
 console.log(help);
+if(expert) console.log('v0.8 · 실제 협의 1회당 설계와 전문 검토 각 1회. /draft ID 미검토 초안 보기 · /review-retry ID 검토만 다시 실행');
 if(design) console.log('/file 첨부 | 자료명 | 경로  무료 PDF·PNG·JPEG 등록 · /files 목록 · /reading 번호 분석 보기\n/analyze 번호 유료 최초 분석 · /reanalyze 번호 유료 재분석 · /removefile 번호 로컬 원본과 분석 삭제');
 if(design) console.log('공동 설계 · gpt-6.2-astra / high / 8000 / C · 저장 위치 '+store.folder+'\n/unit 단원명 으로 시작하거나 /units 로 이전 단원을 찾으세요.');
 function textFile(path){
@@ -66,6 +69,15 @@ try{
       else if(cmd==='/units') display(store.names());
       else if(cmd==='/unit'){store.open(arg);name=arg;target=null;mode=null;if(design) store.event(name,'단원 열기',{});display('현재 단원 '+name);}
       else if(!unit) throw Error('/unit 단원명 으로 단원을 먼저 여세요.');
+      else if(expert && ['/draft','/review-retry'].includes(cmd)){
+        const retry=savedDraft(store,name,arg);
+        if(cmd==='/draft') display('미검토 설계 초안 · '+retry.draft.answer);
+        else if(!live) display('무료 모드 · 검토 전송 0회');
+        else{
+          const next=await designTurn(store,name,rev,unit,retry.question,{...profile,target,mode,retry,readings:files.context(name,retry.question)},input);
+          display(next.turns.at(-1).answer);
+        }
+      }
       else if(cmd==='/mode'){
         if(arg!=='자동'&&!modeNames.includes(arg)) throw Error(modeNames.join(' / ')+' / 자동');
         mode=arg==='자동'?null:arg;display(mode||'자동');
