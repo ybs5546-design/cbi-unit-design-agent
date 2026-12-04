@@ -3,6 +3,7 @@ import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import {interpret,covers,decisionGuide} from './intent.mjs';
+import {withJudgment} from './judgment.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
 export const pack = resolve(root, process.env.CBI_PACKAGE || 'cbi-agent-v1/cbi-agent-v1');
@@ -68,7 +69,7 @@ export function prepare(unit, request, options={}) {
   const condition=options.condition ?? (options.baseline?'A':'B');
   if(!['A','B','C'].includes(condition)) throw Error('조건은 A, B, C 중 하나입니다.');
   const last=unit.turns.at(-1);
-  const forced=options.mode || (intent.editKeys.length && !intent.reviewOnly ? '부분 수정' : /설계\s*방향|방향\s*탐색/.test(request)?'방향 탐색':null);
+  const forced=options.mode || (intent.editKeys.length && !intent.reviewOnly ? (intent.newDesign?'개념 설계':'부분 수정') : /설계\s*방향|방향\s*탐색/.test(request)?'방향 탐색':null);
   const mode=modes.find(m=>m[0]===forced) || modes.find(m=>m[1].test(request)) ||
     modes.find(m=>m[0]===last?.mode) || modes.at(-1);
   const context={
@@ -102,10 +103,12 @@ export function prepare(unit, request, options={}) {
     for(const {f} of ranked.filter(x=>x.rank>0).sort((a,b)=>b.rank-a.rank).slice(0,2)) include('cases/'+f);
   }
   if(options.curriculum) instructions+='\n교육과정 수록문·출처, 그 근거에서 도출한 교육적 해석, 교사와 협의할 잠정 설계안을 표현상 구별한다. 국가 교육과정에 명시된 내용은 확인한 범위에서만 인용한다. 교과 핵심 아이디어와 성취기준을 단원 핵심 아이디어나 일반화로 그대로 치환하지 않는다. 요청에 맞게 학생이 자료와 탐구 경험에서 발견할 개념 관계, 질문·평가·전이의 적절성을 전문 지식의 판단 기준으로 설명한다. 해설·내용체계표·교수학습 및 평가 방향의 원문이 없으면 공식 문구를 추정하지 않고 필요한 발췌를 특정한다.';
+  const itemId={type:'string',pattern:'^[가-힣A-Za-z0-9_-]{1,30}$'};
   const format={type:'json_schema',name:'consultation',strict:true,schema:{
     type:'object',additionalProperties:false,required:['answer','proposals'],properties:{
       answer:{type:'string'},proposals:{type:'array',items:{type:'object',additionalProperties:false,
-        required:['key','text','links'],properties:{key:{type:'string'},text:{type:'string'},links:{type:'array',items:{type:'string'}}}}}
+        required:['key','text','links'],properties:{key:itemId,text:{type:'string'},links:{type:'array',
+          description:'연결된 단원 설계 항목 ID 목록. 성취기준 출처는 본문에 표기한다. 연결 항목이 없으면 빈 배열.',items:itemId}}}}
     }
   }};
   const cap=options.maxOutputTokens ?? 3000;
@@ -116,8 +119,15 @@ export function prepare(unit, request, options={}) {
   if(options.effort!==undefined) body.reasoning={effort:options.effort};
   const review=options.selfReview && condition!=='A';
   if(review) body=withSelfReview(body);
+  let judgment;
+  if(options.judgment){
+    if(!review || condition!=='C') throw Error('판단 지식에는 자기검토 및 핵심 지식 전체가 필요합니다.');
+    const enhanced=withJudgment(body);
+    body=enhanced.body;judgment=enhanced.trace;
+  }
   if (Buffer.byteLength(JSON.stringify(body))>220000) throw Error('현재 단원 자료가 한 요청의 용량을 넘습니다. 자료를 좁힌 새 단원에서 진행하세요.');
   return {body,mode:mode[0],intent,editTarget,trace:{at:new Date().toISOString(),model,mode:mode[0],condition,promptVersion:review?'v0.7':'v0.6',
+    ...(judgment?{promptVersion:'v0.9',judgment,effort:body.reasoning?.effort,calls:1,stage:'설계'}:{}),
     ...(options.curriculum?{curriculumGuidance:'근거 구분 v1'}:{}),
     origin:condition==='A'?'기본 모델':'전문 에이전트',instructions:body.instructions,instructionHash:digest(body.instructions),
     sources:review?JSON.parse(body.input).references:sources,teacherSources:context.teacherSources.map(s=>({title:s.title,kind:s.kind,hash:digest(s.text)})),officialSources:context.officialSources,
@@ -207,27 +217,44 @@ export async function consultPrepared(unit,request,prepared,provider){
   const verified=JSON.parse(prepared.body.input).context.officialSources;
   if(codes.some(code=>!verified.some(s=>s.code?s.code.replace(/^\[|\]$/g,'')===code:s.text.includes(code)))) throw Error('검증 자료에 없는 성취기준 코드가 포함되어 응답 반영을 중단했습니다.');
   const scoped=result.proposals.filter(p=>!scope.protectedKeys.some(k=>covers(k,p.key)) &&
-    (!scope.editKeys.length || scope.editKeys.some(k=>k===p.key ||
-      (k==='일반화' && /^G\d+$/.test(p.key)) || (k==='질문' && /^Q\d+$/.test(p.key)))));
+    (!scope.editKeys.length || scope.editKeys.some(k=>k===p.key || covers(k,p.key))));
   const candidates=scope.reviewOnly?[]:scoped;
-  if(candidates.some(p=>!validKey(p.key)||typeof p.text!=='string'||!p.text.trim()||!Array.isArray(p.links)||!p.links.every(validKey))) throw Error('제안 형식 오류');
+  const judgmentMode=JSON.parse(prepared.body.input).references.some(s=>s.file==='judgment/00_공통.md');
+  const judgmentId=/\bJ(?:0[1-9]|1[0-5])\b/g;
+  for(const [index,p] of candidates.entries()){
+    const field=!validKey(p.key)?'key':!p.text.trim()?'text':
+      !p.links.every(link=>validKey(link) && !/^\d{1,2}[가-힣]{1,8}\d{2}-\d{2}$/.test(link))?'links':null;
+    if(field) throw Error('제안 형식 오류 · 후보 '+(index+1)+' '+field+' · 해당 회차의 후보 전체를 미등록했습니다.');
+    if(judgmentMode && p.text.match(judgmentId)) throw Error('제안 형식 오류 · 후보 '+(index+1)+' · 문장에 내부 판단 ID가 포함되었습니다.');
+  }
   const draft=structuredClone(unit);
   for(const p of candidates) draft.proposals.push({id:draft.proposals.length+1,key:p.key,text:p.text,links:p.links,
     version:draft.items[p.key]?.version||0,status:'검토 중'});
   const blocked=result.proposals.length-candidates.length;
   const completion=/(?:수정|변경|교체|반영|확정|채택|보류|저장|갱신|적용|처리|업데이트)(?:을|를|이|가)?\s*(?:완료|했|됐|하였|되었|해\s*(?:두|놓)|합니다|되었습니다|됨|함)|바꿨|고쳤|바꾸었습니다|바꿨어|고쳤어|저장된\s*최종|(?:확정본|채택본|확정안)\s*[:：]/;
-  const withheld=completion.test(result.answer) || scoped.length<result.proposals.length;
+  const stateClaims=[...result.answer.matchAll(new RegExp(completion,'g'))].filter(m=>{
+    // An indirect question about applying a learning method does not report a design decision.
+    if(!judgmentMode || m[0]!=='적용했') return true;
+    return !/(?:계산법|공식|풀이법|풀이 방법|학습 전략)(?:을|를)\s*$/.test(result.answer.slice(0,m.index)) ||
+      !result.answer.slice(m.index+m[0].length).startsWith('는지');
+  }).map(m=>({phrase:m[0],offset:m.index}));
+  const outsideScope=result.proposals.filter(p=>!scoped.includes(p)).map(p=>p.key);
+  const withheld=stateClaims.length>0 || outsideScope.length>0;
   // Drop operational commentary by sentence/line while retaining adjacent educational advice.
   const internal=/(?:\b(?:reviewOnly|editTarget|proposals|teacherSources|officialSources|diagnosisOnly)\b|\/(?:accept|hold|show|set|target)\b)/i;
   const visible=internal.test(result.answer)?result.answer.split(/(?<=[.!?。])(?=\s)|\n/).filter(part=>!internal.test(part)).join('\n').trim():result.answer;
-  const advice=withheld?'응답에 실제 결정과 혼동할 수 있는 표현이나 요청 범위 밖의 후보가 있어 설명을 보류했습니다.':visible || '이번 응답에서 교사에게 제시할 교육적 검토 의견을 확인하지 못했습니다.';
+  const teacherText=judgmentMode?visible.replace(judgmentId,'').replace(/\[\s*\]|\(\s*\)/g,'').trim():visible;
+  const advice=withheld?'응답에 실제 결정과 혼동할 수 있는 표현이나 요청 범위 밖의 후보가 있어 설명을 보류했습니다.':teacherText || '이번 응답에서 교사에게 제시할 교육적 검토 의견을 확인하지 못했습니다.';
   const ids=draft.proposals.slice(unit.proposals.length).map(p=>'#'+p.id+' '+p.key);
   const protectedState=Object.entries(unit.items)
     .filter(([key])=>scope.protectedKeys.some(k=>covers(k,key)))
     .map(([key,item])=>key+' · '+item.text);
-  const receipt=['이번 협의에서 변경된 확정 항목 0개 · 새 검토 후보 '+(ids.join(', ')||'0개'),...protectedState].join('\n');
+  const missing=!scope.reviewOnly && scope.editKeys.length && !result.proposals.length
+    ?['모델이 별도로 제출한 후보가 없습니다. 본문의 문장은 자동 등록되지 않았습니다.']:[];
+  const receipt=['이번 협의에서 변경된 확정 항목 0개 · 새 검토 후보 '+(ids.join(', ')||'0개'),...missing,...protectedState].join('\n');
   draft.turns.push({request,answer:advice+'\n\n'+receipt,mode:prepared.mode,trace:{...prepared.trace,actualModel,usage,ms:Date.now()-start,
-    modelAnswer:result.answer,modelProposals:result.proposals,blocked,withheld,internalTermsDetected:internal.test(result.answer),receipt}});
+    modelAnswer:result.answer,modelProposals:result.proposals,blocked,withheld,
+    validation:{stateClaims,outsideScope},internalTermsDetected:internal.test(result.answer),receipt}});
   return draft;
 }
 export function confirm(unit,key,text,links=[]) {

@@ -15,13 +15,14 @@ export function reviewerBody(design,draft){
 // Both the isolated trial and the interactive CLI apply the same scope, schema and display guards.
 export async function refine(unit,body,provider,trace={}){
   const {context}=JSON.parse(body.input);
-  const prepared={body,intent:context.intent,mode:context.intent.primary,trace:{...trace,promptVersion:'v0.8',
+  const prepared={body,intent:context.intent,mode:context.intent.primary,trace:{...trace,promptVersion:trace.judgment?'v0.9 전문 검토':'v0.8',
     instructions:body.instructions,instructionHash:createHash('sha256').update(body.instructions).digest('hex'),payloadHash:hash(body)}};
   const next=await consultPrepared(unit,context.request,prepared,provider);
   const turn=next.turns.at(-1);
   const visible=turn.answer.slice(0,-('\n\n'+turn.trace.receipt).length);
-  if(turn.trace.withheld || next.proposals.slice(unit.proposals.length).some(p=>!visible.includes(p.text)))
-    throw Error('검토 결과의 본문·후보 문안 또는 권한이 일치하지 않아 저장하지 않았습니다.');
+  const missing=next.proposals.slice(unit.proposals.length).filter(p=>!visible.includes(p.text)).map(p=>p.key);
+  if(turn.trace.withheld || missing.length)
+    throw Error('검토 결과의 본문·후보 문안 또는 권한이 일치하지 않아 저장하지 않았습니다. '+JSON.stringify({...turn.trace.validation,missing}));
   return next;
 }
 

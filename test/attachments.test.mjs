@@ -93,7 +93,8 @@ test('실제 CLI · 무료 등록과 분석 구분 · PDF/PNG 요청 · 중복 �
   run(['/analyze 1','/analyze 1','/analyze 2','파일 #1 자료를 검토해 주세요'],true);
   const calls=readFileSync(capture,'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(calls.length,3);assert.deepEqual(calls.slice(0,2).map(x=>[x.type,x.mime]),[['input_file','data:application/pdf'],['input_image','data:image/png']]);
-  assert.ok(calls.every(x=>x.strict && x.model==='gpt-6.2-astra' && x.high==='high' && x.limit===8000));
+  assert.ok(calls.every(x=>x.strict && x.model==='gpt-6.2-astra' && x.high==='high'));
+  assert.deepEqual(calls.map(x=>x.limit),[16000,16000,8000]);
   assert.deepEqual(calls[2].consultation,[1]);assert.ok(calls[2].mentions && !calls[2].hasFile);
   const store=new Store(join(dir,'design'));try{
     const events=JSON.stringify(store.events('A'));
@@ -131,4 +132,40 @@ test('JPG와 JPEG 확장자에서 JPEG 입력 인식 및 위장 PNG 거부',asyn
   assert.equal(files.list('단원')[0].mime,'image/jpeg');
   const wrong=join(dir,'wrong.png');writeFileSync(wrong,data);
   await assert.rejects(files.register('단원','사진',wrong));
+});
+
+test('첨부 출력 예산 · 미완료 단일 호출과 잠금 해제 · 수동 재시도 및 재분석',async t=>{
+  const dir=temporary(t,()=>store.close()),store=new Store(dir),files=new Attachments(store);
+  const id=await files.register('A','시험 표',await pdfFile(dir));
+  const key='CBI_ATTACHMENT_MAX_OUTPUT_TOKENS',oldLimit=process.env[key],oldKey=process.env.OPENAI_API_KEY;
+  t.after(()=>{
+    for(const [k,v] of [[key,oldLimit],['OPENAI_API_KEY',oldKey]]){
+      if(v===undefined) delete process.env[k];else process.env[k]=v;
+    }
+  });
+  process.env.OPENAI_API_KEY='test-attachment-budget';
+  const calls=[],reading={...analysis,limitations:['가'.repeat(17000)]};
+  let incomplete=true;
+  t.mock.method(globalThis,'fetch',async(_,opts)=>{
+    calls.push(JSON.parse(opts.body).max_output_tokens);
+    return Response.json({status:incomplete?'incomplete':'completed',
+      incomplete_details:incomplete?{reason:'max_output_tokens'}:null,
+      usage:{output_tokens:12000,output_tokens_details:{reasoning_tokens:1500}},
+      output:[{content:[{type:'output_text',text:JSON.stringify(reading)}]}]});
+  });
+  for(const v of ['0','1.5','16001','abc']){
+    process.env[key]=v;
+    await assert.rejects(files.analyze('A',id),/1~16000/);
+  }
+  process.env[key]='12000';
+  await assert.rejects(files.analyze('A',id),/incomplete.*max_output_tokens/);
+  assert.deepEqual(calls,[12000]);assert.equal(files.result('A',id),null);
+  const fail=store.events('A').at(-1).detail;
+  assert.equal(fail.reason,'max_output_tokens');assert.equal(fail.limit,12000);
+  assert.equal(fail.usage.output_tokens_details.reasoning_tokens,1500);
+  incomplete=false;delete process.env[key];await files.analyze('A',id);
+  assert.deepEqual(files.result('A',id),reading);
+  incomplete=true;process.env[key]='8000';
+  await assert.rejects(files.analyze('A',id,{again:true}),/incomplete/);
+  assert.deepEqual(calls,[12000,16000,8000]);assert.deepEqual(files.result('A',id),reading);
 });

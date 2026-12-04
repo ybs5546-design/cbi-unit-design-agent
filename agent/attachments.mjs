@@ -6,6 +6,15 @@ import {callModel,configuredTimeoutMs,maxTimeoutSeconds} from './core.mjs';
 const formats={'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
 export const attachmentType=path=>formats[extname(path).toLowerCase()];
 const maxBytes=8*1024*1024;
+const maxAnalysisTokens=16000;
+const maxResultBytes=96000;
+function analysisTokenLimit(){
+  const raw=process.env.CBI_ATTACHMENT_MAX_OUTPUT_TOKENS??String(maxAnalysisTokens);
+  const limit=Number(raw);
+  if(!/^\d+$/.test(raw) || !Number.isSafeInteger(limit) || limit<1 || limit>maxAnalysisTokens)
+    throw Error('CBI_ATTACHMENT_MAX_OUTPUT_TOKENS는 1~16000 사이의 정수여야 합니다.');
+  return limit;
+}
 const text={type:'string'};
 const array=items=>({type:'array',items});
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
@@ -62,7 +71,7 @@ export function analysisBody(file){
   const data='data:'+file.mime+';base64,'+Buffer.from(file.bytes).toString('base64');
   const part=file.mime==='application/pdf'?{type:'input_file',filename:'source.pdf',file_data:data,detail:'high'}:
     {type:'input_image',image_url:data,detail:'high'};
-  return {model:'gpt-6.2-astra',store:false,reasoning:{effort:'high'},max_output_tokens:8000,instructions,
+  return {model:'gpt-6.2-astra',store:false,reasoning:{effort:'high'},max_output_tokens:analysisTokenLimit(),instructions,
     input:[{role:'user',content:[{type:'input_text',text:'교사 제공 자료의 전사와 구조 판독을 수행하세요.'},part]}],
     text:{format:{type:'json_schema',name:'teacher_document',strict:true,schema}}};
 }
@@ -114,16 +123,20 @@ export class Attachments{
     const claim=this.db.prepare('UPDATE attachments SET lease=?,started=? WHERE unit=? AND id=? AND (lease IS NULL OR started<?) AND (result IS NULL OR ?=1)')
       .run(token,now,unit,id,now-(maxTimeoutSeconds+60)*1000,Number(again));
     if(!claim.changes) throw Error('이미 분석 중이거나 분석이 완료된 파일입니다.');
-    let status=null,usage=null;
+    let status=null,usage=null,limit=null,reason=null;
     try{
       const file=this.db.prepare('SELECT mime,bytes,pages FROM attachments WHERE unit=? AND id=?').get(unit,id);
       const body=analysisBody(file);
-      this.log(unit,'첨부 분석 요청',{id,model:body.model,effort:body.reasoning.effort,limit:8000,type:body.input[0].content[1].type,pages:file.pages,size:file.bytes.length,timeoutMs});
-      const out=await callModel(body,data=>{status=data.apiStatus??status;usage=data.usage??usage;},{signal,progress,timeoutMs});
+      limit=body.max_output_tokens;
+      this.log(unit,'첨부 분석 요청',{id,model:body.model,effort:body.reasoning.effort,limit,type:body.input[0].content[1].type,pages:file.pages,size:file.bytes.length,timeoutMs});
+      const out=await callModel(body,data=>{
+        status=data.apiStatus??status;usage=data.usage??usage;
+        if(data.reason==='max_output_tokens') reason=data.reason;
+      },{signal,progress,timeoutMs});
       if(!conforms(out.result,schema) || out.result.blocks.some(b=>b.page!==null && (b.page<1 || b.page>file.pages)) ||
         !out.result.blocks.length && !out.result.limitations.length) throw Error('문서 분석 형식 또는 페이지 근거가 유효하지 않습니다.');
       const result=JSON.stringify(out.result);
-      if(Buffer.byteLength(result)>48000 || /\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(result) ||
+      if(Buffer.byteLength(result)>maxResultBytes || /\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(result) ||
         (process.env.OPENAI_API_KEY && result.includes(process.env.OPENAI_API_KEY))) throw Error('분석 결과의 용량 또는 인증정보를 확인하세요.');
       const saved=this.db.prepare('UPDATE attachments SET result=?,analyzedAt=?,lease=NULL WHERE unit=? AND id=? AND lease=?')
         .run(result,new Date().toISOString(),unit,id,token);
@@ -131,7 +144,7 @@ export class Attachments{
       this.log(unit,'첨부 분석 완료',{id,actualModel:out.actualModel,usage,ms:Date.now()-now});
       return '분석 저장 완료 · /reading '+id+' 로 확인하세요.';
     }catch(error){
-      this.log(unit,'첨부 분석 미채택',{id,status,usage,ms:Date.now()-now,timeoutMs,timedOut:error.name==='TimeoutError'});
+      this.log(unit,'첨부 분석 미채택',{id,status,reason,limit,usage,ms:Date.now()-now,timeoutMs,timedOut:error.name==='TimeoutError'});
       throw error;
     }finally{this.db.prepare('UPDATE attachments SET lease=NULL WHERE unit=? AND id=? AND lease=?').run(unit,id,token);}
   }

@@ -1,0 +1,51 @@
+{
+  "version": "1.1",
+  "status": "development_unvalidated",
+  "active_ids": [
+    "J01",
+    "J02",
+    "J03",
+    "J04",
+    "J05",
+    "J06",
+    "J07",
+    "J08",
+    "J10",
+    "J11",
+    "J12",
+    "J13",
+    "J14",
+    "J15"
+  ],
+  "merged": {
+    "J09": "J02"
+  },
+  "runtime_allowlist": [
+    "judgment/00_공통.md",
+    "judgment/A_이해구조.md",
+    "judgment/B_진술정교화.md",
+    "judgment/C_질문과경험.md",
+    "judgment/D_전이와성찰.md"
+  ],
+  "excluded_prefixes": [
+    "judgment_cases/",
+    "evaluation/"
+  ],
+  "files": {
+    "README.md": "f4832956a974f3a765483457838eff7c6c9fcd49c0f0d278edd7c8f74e6dcedf",
+    "evaluation/검증계획.md": "5d510a11eba87c135a8313c0321d953592062d3a82b093c3ce112da80a89d773",
+    "judgment/00_공통.md": "191a39f49391efb44468a5c8d3f88b5d8b8499c5f7d715c40193b1873d57d543",
+    "judgment/A_이해구조.md": "a5b51d63305ecc5f1dc0244e22fa5e1c7f98b5637bde2be4f3fd3b0417b1f10b",
+    "judgment/B_진술정교화.md": "80df26faf8cbea4b76ab890a25094ecb46a1845acafbf28dd335ae65e9cdce73",
+    "judgment/C_질문과경험.md": "8c6574e98f7ad5a37122d78e7476d604fac5a3b0273c4f72c473503a4ff83881",
+    "judgment/D_전이와성찰.md": "2d3016330d4ab525ccc88a6a55c7d9dced3ac3d875a37a855825de1ab8dc8fa7",
+    "judgment_cases/C01.md": "5744a1fd235114aefae9dc1824b6132d787a6ae266c552f50bbfc0a66fe7bc48",
+    "judgment_cases/E01.md": "0168eabf438bc8ac9303356790a8c79a70ad9d8d4f561c28b1bd4b621de0c355",
+    "judgment_cases/L01.md": "d33dd59b2b304871e939c566ee32995d9d8a40c163c89fefd1fd6a1a82a6ff19",
+    "judgment_cases/P01.md": "592a2270b1d4b35f8cd11985caf4562e196ce76904ecbb258ded6ff814a6c708",
+    "judgment_cases/R01.md": "a8049efadea9a0d06dfe5e6b419b4e310a5d1fa683a5e0e3801563448711be17",
+    "judgment_cases/S01.md": "22bbb9daa4d1e0f766744b4cab44707a4f815bd1431cf505f53d2a101a4c33db",
+    "judgment_cases/sources/image(20261204-013849).png": "f64c24811315ce3e5e7a2d22cd56ff0527298b13c28dd67364e2f2b69da221a9",
+    "judgment_cases/sources/image(20261204-013857).png": "f7d624db7827eec2b48f8ba887e67f4039892fa410e59b0524a7fecf6617af6b"
+  }
+}

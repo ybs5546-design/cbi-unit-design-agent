@@ -17,6 +17,7 @@ function fixture(t){
     if(designDraft && process.env.FAIL==='http') return Response.json({error:{code:'fixture'}},{status:429});
     const answer=designDraft?'정교화한 문장':parsed.instructions.includes('내부 초안')?'자기 검토 문장':'이전 문장';
     const proposal={key:'G2',text:process.env.FAIL==='mismatch' && designDraft?'본문 밖':answer,links:[]};
+    if(process.env.FAIL==='links')proposal.links=['[항목]'];
     return Response.json({status:'completed',model:'fixture',usage:{input_tokens:10,output_tokens:3},output:[{content:[{type:'output_text',text:JSON.stringify({answer,proposals:[proposal]})}]}]});
   }`;
   function run(args,lines=[],fail=''){
@@ -32,6 +33,47 @@ function fixture(t){
   }
   return {dir,run,cli,calls,unit};
 }
+test('판단 모드 · 무료 미리보기·후보 보호·실패 복구 및 동일 초안 전문 재검토',t=>{
+  const {run,calls,unit}=fixture(t);
+  const args=['agent/design.mjs','--judgment'];
+  const lines=['/unit A','/set G1 보호 원문','/target G2'];
+  assert.match(run(args,[...lines,'/preview G2를 다듬어 줘']).stdout,/J01/);
+  assert.equal(calls().length,0);
+  run([...args,'--live'],['/unit A','G2를 수정해 줘'],'links');
+  const listing=run(args,['/unit A','/recover']).stdout;
+  const id=listing.match(/"번호": (\d+)/)[1];
+  assert.match(run(args,['/unit A','/recover '+id]).stdout,/미검증 본문/);
+  assert.equal(unit().turns.length,0);assert.equal(calls().length,1);
+  const expert=[...args,'--expert-review','--live'];
+  const failed=run(expert,['/unit A','G2를 수정해 줘'],'http');
+  const draft=failed.stderr.match(/\/review-retry ([\w-]+)/)[1];
+  run(expert,['/unit A','/review-retry '+draft]);
+  assert.equal(calls().length,4);
+  assert.deepEqual(calls()[2],calls()[3]);
+  assert.equal(unit().items.G1.text,'보호 원문');
+  assert.equal(unit().proposals.length,1);
+  assert.equal(unit().turns[0].trace.promptVersion,'v0.9 전문 검토');
+});
+test('판단 지식 독립 비교 · 읽기 전용 준비·A/B 대조·B 원본 재사용·3회 모의 호출',t=>{
+  const {dir,run,calls,unit}=fixture(t);
+  run(['agent/design.mjs'],['/unit A']);
+  const before=unit(),q=join(dir,'request.txt');
+  appendFileSync(q,'G2를 수정해 줘');
+  const prep=run(['test/judgment-trial.mjs','prepare','A',q]).stdout.trim();
+  assert.equal(calls().length,0);
+  run(['test/judgment-trial.mjs','run',prep,'--live']);
+  const [a,b,c]=calls();assert.equal(calls().length,3);
+  const input=JSON.parse(b.input);
+  input.references=input.references.filter(s=>!s.file.startsWith('judgment/'));
+  assert.deepEqual({...b,input:JSON.stringify(input)},a);
+  const record=JSON.parse(readFileSync(join(prep,'B-result.json'))).record;
+  assert.deepEqual(JSON.parse(c.input),{...JSON.parse(b.input),designDraft:JSON.parse(record.outputText)});
+  assert.equal(a.model,'gpt-6.2-astra');assert.equal(a.reasoning.effort,'high');
+  assert.equal(a.max_output_tokens,8000);
+  const rows=readFileSync(join(prep,'blind.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(rows.length,3);assert.ok(rows.every(r=>Object.keys(r).join()==='label,answer'));
+  assert.deepEqual(unit(),before);
+});
 test('전문 검토 운영 · 최종 저장·범위·근거·실패 복원과 수동 재시도',t=>{
   const {cli,calls,unit}=fixture(t);
   const lines=['/set G1 확정 원문','/note 교사 판단','/source 해석 | 자료 | 시험 발췌','/target G2','G2만 수정'];

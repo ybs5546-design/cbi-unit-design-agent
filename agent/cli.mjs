@@ -1,7 +1,7 @@
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
 import {extname} from 'node:path';
-import {designSummary,designTurn,exportDesign,unitEvidence,savedDraft} from './design-review.mjs';
+import {designSummary,designTurn,exportDesign,unitEvidence,savedDraft,recoverAnswer} from './design-review.mjs';
 import {randomUUID} from 'node:crypto';
 import {Attachments,attachmentType} from './attachments.mjs';
 import {Store} from './store.mjs';
@@ -12,7 +12,9 @@ const live=process.argv.includes('--live');
 const design=process.argv.includes('--design');
 const expert=process.argv.includes('--expert-review');
 if(expert && (!design || process.argv.includes('--legacy'))) throw Error('--expert-review는 공동 설계에서 --legacy 없이 사용하세요.');
-const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000,selfReview:!process.argv.includes('--legacy'),expert}:{};
+const judgment=process.argv.includes('--judgment');
+if(judgment && (!design || process.argv.includes('--legacy'))) throw Error('--judgment는 공동 설계의 자기검토 모드에서 사용하세요.');
+const profile=design?{condition:'C',effort:'high',maxOutputTokens:8000,selfReview:!process.argv.includes('--legacy'),expert,judgment}:{};
 const store=new Store();
 const files=design?new Attachments(store):null;
 let name=design?'':'첫 단원', target=null, mode=null;
@@ -38,7 +40,9 @@ const display=x=>console.log(typeof x==='string'?x:JSON.stringify(x,null,2));
 const input=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
 console.log(live?'실제 API 모드 · 질문마다 자료가 외부로 전송되고 비용이 발생할 수 있습니다.':'무료 점검 모드 · 지침과 참고 자료만 구성합니다. 모델 답변은 --live에서 생성됩니다.');
 console.log(help);
-if(expert) console.log('v0.8 · 실제 협의 1회당 설계와 전문 검토 각 1회. /draft ID 미검토 초안 보기 · /review-retry ID 검토만 다시 실행');
+if(design) console.log('/recover 기록번호 · 후보 검증 실패 본문 무료 열람 (번호 생략 시 실패 목록)');
+if(judgment) console.log('v0.9 · 판단 지식 v1.1 · /preview 질문으로 선택 영역과 분량 확인');
+if(expert) console.log((judgment?'v0.9':'v0.8')+' · 실제 협의 1회당 설계와 전문 검토 각 1회. /draft ID 미검토 초안 보기 · /review-retry ID 검토만 다시 실행');
 if(design) console.log('/file 첨부 | 자료명 | 경로  무료 PDF·PNG·JPEG 등록 · /files 목록 · /reading 번호 분석 보기\n/analyze 번호 유료 최초 분석 · /reanalyze 번호 유료 재분석 · /removefile 번호 로컬 원본과 분석 삭제');
 if(design) console.log('공동 설계 · gpt-6.2-astra / high / 8000 / C · 저장 위치 '+store.folder+'\n/unit 단원명 으로 시작하거나 /units 로 이전 단원을 찾으세요.');
 function textFile(path){
@@ -69,6 +73,12 @@ try{
       else if(cmd==='/units') display(store.names());
       else if(cmd==='/unit'){store.open(arg);name=arg;target=null;mode=null;if(design) store.event(name,'단원 열기',{});display('현재 단원 '+name);}
       else if(!unit) throw Error('/unit 단원명 으로 단원을 먼저 여세요.');
+      else if(design && cmd==='/recover'){
+        const events=store.events(name);
+        if(!arg) display(events.filter(e=>e.kind==='회차 실패'||e.kind==='전문 설계 회차 실패')
+          .map(e=>({번호:e.id,일시:e.at,사유:e.detail.error})));
+        else display(await recoverAnswer(events,Number(arg)));
+      }
       else if(expert && ['/draft','/review-retry'].includes(cmd)){
         const retry=savedDraft(store,name,arg);
         if(cmd==='/draft') display('미검토 설계 초안 · '+retry.draft.answer);
@@ -161,6 +171,7 @@ try{
           const readings=files?.context(name,request);
           const prepared=prepare(unit,request,{...profile,target,mode,curriculum,readings});
           if(design) display({무료점검:true,단원:name,모델:prepared.body.model,추론:profile.effort,
+            ...(judgment?{설계버전:'v0.9',전문검토:expert,실제호출:0,판단지식:prepared.trace.judgment,요청해시:prepared.trace.payloadHash}:{}),
             주된요청:prepared.mode,교육과정:curriculum,자료:unit.teacherSources.map(s=>s.title),첨부판독:readings.map(f=>f.id),참고:prepared.trace.sources.map(s=>s.file),
             최근대화수:Math.min(4,unit.turns.length),교사메모수:unit.notes?.length??0});
           else display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});

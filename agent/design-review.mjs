@@ -1,7 +1,7 @@
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {consult,callModel,configuredTimeoutMs,prepare,consultPrepared} from './core.mjs';
+import {blank,callModel,configuredTimeoutMs,prepare,consultPrepared} from './core.mjs';
 import {hash,reviewerBody,refine,stageCall} from './expert-review.mjs';
 import {curriculumForTurn} from './curriculum-mcp.mjs';
 
@@ -30,7 +30,10 @@ export async function designTurn(store,name,rev,unit,question,options,input){
     const {curriculum}=evidence;
     log('교육과정 근거 조회',curriculum);
     console.log('교육과정 · '+curriculum.status+' · '+curriculum.records.map(s=>s.code).join(' '));
-    const next=await consult(unit,question,{...options,curriculum},body=>{
+    if(!question.trim() || question.length>12000)throw Error('요청은 1~12000자로 입력하세요.');
+    const prepared=prepare(unit,question,{...options,curriculum});
+    if(prepared.trace.judgment)log('판단 지식 선택',{stage:'설계',judgment:prepared.trace.judgment,requestHash:prepared.trace.payloadHash});
+    const next=await consultPrepared(unit,question,prepared,body=>{
       const timeoutMs=configuredTimeoutMs('CBI_DESIGN_TIMEOUT_SECONDS');
       const transport={timeoutMs,requestBytes:Buffer.byteLength(JSON.stringify(body))};
       if(options.readings?.length){
@@ -61,6 +64,30 @@ export function savedDraft(store,name,id){
   return event.detail;
 }
 
+// Read-only recovery also works with failure events created before this command existed.
+export async function recoverAnswer(events,id){
+  const event=events.find(e=>e.id===id && ['회차 실패','전문 설계 회차 실패'].includes(e.kind));
+  const fail=event?.detail;
+  if(!fail || !/^(제안 형식 오류|응답 형식 오류|검토 결과의 본문·후보)/.test(fail.error))
+    throw Error('해당 단원의 후보 검증 실패 기록 번호를 확인하세요.');
+  const obs=fail.observed??(fail.stage==='검토'?fail.review:fail.design);
+  const stage=fail.observed?undefined:fail.stage==='검토'?'전문 검토':'설계';
+  const request=events.find(e=>e.detail.attempt===fail.attempt &&
+    ['전송 준비','전문 설계 전송 준비'].includes(e.kind) && e.detail.stage===stage)?.detail.body;
+  if(!request || obs?.httpStatus!==200 || obs.apiStatus!=='completed' || obs.refusal ||
+    typeof obs.modelAnswer!=='string' || !obs.modelAnswer.trim() ||
+    (process.env.OPENAI_API_KEY && obs.modelAnswer.includes(process.env.OPENAI_API_KEY)) ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f]|\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(obs.modelAnswer))
+    throw Error('완료 상태와 열람 가능한 본문을 확인할 수 없습니다.');
+  const c=JSON.parse(request.input).context;
+  const draft=await consultPrepared({...blank(c.unit),items:c.confirmed},c.request,
+    {body:request,intent:c.intent,mode:c.intent.primary,trace:{}},
+    async()=>({result:{answer:obs.modelAnswer,proposals:[]}}));
+  const t=draft.turns[0];
+  if(t.trace.withheld || t.trace.internalTermsDetected) throw Error('상태 변경 주장 또는 내부 처리 표현이 있어 본문 열람을 보류합니다.');
+  return '미검증 본문 · 실패 기록 #'+id+' · 성공 대화 및 후보 등록 없음\n\n'+obs.modelAnswer;
+}
+
 async function expertTurn(store,name,rev,unit,question,options,input){
   const id=options.retry?.id??randomUUID(),attempt=randomUUID(),controller=new AbortController();
   const interrupt=()=>controller.abort(new Error('교사가 중단했습니다.'));
@@ -88,6 +115,7 @@ async function expertTurn(store,name,rev,unit,question,options,input){
       ({rev,unit,curriculum}=evidence);
     }
     const prepared=prepare(unit,question,{...options,curriculum});
+    if(prepared.trace.judgment)log('판단 지식 선택',{stage:options.retry?'검토 재개':'설계 및 검토',judgment:prepared.trace.judgment,requestHash:prepared.trace.payloadHash});
     if(question.length>12000) throw Error('요청은 12000자까지 입력하세요.');
     if(draft && hash(prepared.body)!==design.requestHash) throw Error('요청 범위·자료·설정이 초안 생성 때와 다릅니다.');
     if(!draft){
@@ -104,6 +132,8 @@ async function expertTurn(store,name,rev,unit,question,options,input){
     const next=await refine(unit,body,b=>stageCall(b,review,transport('전문 검토')),prepared.trace);
     const turn=next.turns.at(-1);
     turn.trace.stages={design:{ms:design.ms,usage:design.usage,requestHash:design.requestHash},review:{ms:review.ms,usage:review.usage,requestHash:review.requestHash}};
+    if(options.judgment) Object.assign(turn.trace,{stage:'전문 검토',calls:options.retry?1:2,
+      stages:{design:{...turn.trace.stages.design,actualModel:design.actualModel},review:{...turn.trace.stages.review,actualModel:review.actualModel}}});
     store.save(name,rev,next,{kind:'전문 검토 저장',detail:{id,attempt,review,stages:turn.trace.stages}});
     return next;
   }catch(error){
