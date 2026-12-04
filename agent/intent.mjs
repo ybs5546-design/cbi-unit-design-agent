@@ -20,7 +20,7 @@ export function decisionRoute(request){
 const edit = /수정|고쳐|고치|다듬|바꿔|바꾸|변경|재작성/;
 const inspect = /검토|비교|중복|겹치|살펴|봐\s*줘|점검|분석/;
 const unique = values => [...new Set(values)];
-function canonicalKey(key) {
+export function canonicalKey(key) {
   return String(key).replace(/^일반화\s*(\d+)$/,'G$1')
     .replace(/^(?:탐구)?질문\s*(\d+)$/,'Q$1').replace(/^[gq](?=\d+$)/,s=>s.toUpperCase())
     .replace(/^개념렌즈$/,'렌즈').replace(/^단원핵심아이디어$/,'핵심아이디어');
@@ -32,6 +32,7 @@ export function covers(group,key) {
     (group==='질문' && /^Q\d+$/.test(canonical));
 }
 function role(tail) {
+  if(/유지할\s*필요(?:는|가)?\s*없/.test(tail))return 'context';
   if(keep.test(tail) || /그대로\s*$/.test(tail)){
     const object=tail.split(keep)[0].trim();
     if(/(?:구조|관계|의미|관점|의도|방향|취지)(?:은|는|을|를)?(?:\s+\S*적으로)?$/.test(object))
@@ -61,7 +62,13 @@ export function interpret(request,explicit) {
       const key=g?'G'+g:q?'Q'+q:letter?letter.toUpperCase()+num:word.replace(/\s/g,'').replace('탐구질문','질문');
       const tail=clause.slice(hits[i].index+word.length,hits[i+1]?.index);
       const local=tail.split(',')[0];
-      let action=role(local);
+      const directive=/^(?:[은는을를의\s]|문장|모두|다시|새로|각각|구체적으로)*(?:제안|정교화)(?:해|하고|하여)/.test(local.trim());
+      let action=directive?'proposal':role(local);
+      if(action==='edit' && /(?:바꾸|고치)는 데 그치지/.test(clause))action='context';
+      if(action==='context' && key==='질문' && /^의?\s*흐름을\s*설계해/.test(local))action='proposal';
+      if(['review','context'].includes(action) &&
+        /(?:새(?:로운)?\s*)?(?:검토\s*)?후보로\s*(?:제안|등록|작성)해/.test(local))
+        action='proposal';
       if(action==='context' && /^(?:\s|,|과|와|및|하고|이랑|단원|전체적인)*$/.test(tail)){
         action=shared==='meaning'?'protected':shared;
       }
@@ -91,3 +98,4 @@ export function interpret(request,explicit) {
   const newDesign=proposed.length>0 && !keys('edit').length && !/기존|다시\s*정교화|새로운\s*문장\s*대안/.test(request);
   return {related:unique(bindings.map(b=>b.key)),editKeys,protectedKeys,reviewKeys,decisionKeys,needsDecision,ambiguous,reviewOnly,...(newDesign?{newDesign:true}:{}),...(diagnosisOnly?{diagnosisOnly:true}:{})};
 }
+

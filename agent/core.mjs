@@ -2,7 +2,8 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import {interpret,covers,decisionGuide} from './intent.mjs';
+import {stateClaims as findClaims} from './state-claims.mjs';
+import {interpret,covers,canonicalKey,decisionGuide} from './intent.mjs';
 import {withJudgment} from './judgment.mjs';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
@@ -74,7 +75,8 @@ export function prepare(unit, request, options={}) {
     modes.find(m=>m[0]===last?.mode) || modes.at(-1);
   const context={
     unit:unit.title, meta:unit.meta, teacherSources:unit.teacherSources, officialSources:official(unit.meta,request),
-    confirmed:unit.items, pending:unit.proposals.filter(p=>['검토 중','보류'].includes(p.status)),
+    confirmed:unit.items, pending:unit.proposals.filter(p=>p.status==='보류' || proposalStatus(unit,p)==='검토 중')
+      .map(p=>proposalStatus(unit,p)===p.status?p:{...p,status:proposalStatus(unit,p),previousStatus:p.status,eligible:false}),
     recent:unit.turns.slice(-4).map(t=>({request:t.request,answer:t.answer})), editTarget, intent:{primary:mode[0],...intent}, request
   };
   const sources=[];
@@ -229,15 +231,9 @@ export async function consultPrepared(unit,request,prepared,provider){
   }
   const draft=structuredClone(unit);
   for(const p of candidates) draft.proposals.push({id:draft.proposals.length+1,key:p.key,text:p.text,links:p.links,
-    version:draft.items[p.key]?.version||0,status:'검토 중'});
+    version:designVersion(draft,p.key),status:'검토 중'});
   const blocked=result.proposals.length-candidates.length;
-  const completion=/(?:수정|변경|교체|반영|확정|채택|보류|저장|갱신|적용|처리|업데이트)(?:을|를|이|가)?\s*(?:완료|했|됐|하였|되었|해\s*(?:두|놓)|합니다|되었습니다|됨|함)|바꿨|고쳤|바꾸었습니다|바꿨어|고쳤어|저장된\s*최종|(?:확정본|채택본|확정안)\s*[:：]/;
-  const stateClaims=[...result.answer.matchAll(new RegExp(completion,'g'))].filter(m=>{
-    // An indirect question about applying a learning method does not report a design decision.
-    if(!judgmentMode || m[0]!=='적용했') return true;
-    return !/(?:계산법|공식|풀이법|풀이 방법|학습 전략)(?:을|를)\s*$/.test(result.answer.slice(0,m.index)) ||
-      !result.answer.slice(m.index+m[0].length).startsWith('는지');
-  }).map(m=>({phrase:m[0],offset:m.index}));
+  const stateClaims=findClaims(result.answer);
   const outsideScope=result.proposals.filter(p=>!scoped.includes(p)).map(p=>p.key);
   const withheld=stateClaims.length>0 || outsideScope.length>0;
   // Drop operational commentary by sentence/line while retaining adjacent educational advice.
@@ -251,14 +247,31 @@ export async function consultPrepared(unit,request,prepared,provider){
     .map(([key,item])=>key+' · '+item.text);
   const missing=!scope.reviewOnly && scope.editKeys.length && !result.proposals.length
     ?['모델이 별도로 제출한 후보가 없습니다. 본문의 문장은 자동 등록되지 않았습니다.']:[];
+  if(withheld && ids.length)missing.push('본문 표시 보류 · 후보 형식 및 범위 검증 통과 · 채택 전 /candidate 번호로 문안을 확인하세요.');
+  if(scope.reviewOnly && !ids.length)missing.push('검토 전용 요청 · 모델 제출 후보 '+result.proposals.length+'개 · 등록 0개');
   const receipt=['이번 협의에서 변경된 확정 항목 0개 · 새 검토 후보 '+(ids.join(', ')||'0개'),...missing,...protectedState].join('\n');
   draft.turns.push({request,answer:advice+'\n\n'+receipt,mode:prepared.mode,trace:{...prepared.trace,actualModel,usage,ms:Date.now()-start,
     modelAnswer:result.answer,modelProposals:result.proposals,blocked,withheld,
     validation:{stateClaims,outsideScope},internalTermsDetected:internal.test(result.answer),receipt}});
   return draft;
 }
+function matchingKeys(unit,key){
+  return Object.keys(unit.items).filter(k=>canonicalKey(k)===canonicalKey(key));
+}
+function designVersion(unit,key){
+  const keys=matchingKeys(unit,key);
+  return keys.length>1?-1:(unit.items[keys[0]]?.version||0);
+}
+export function proposalStatus(unit,p){
+  const version=designVersion(unit,p.key);
+  if(['검토 중','보류'].includes(p.status) && (version<0 || version!==p.version))return '확정안으로 대체됨';
+  return p.status;
+}
 export function confirm(unit,key,text,links=[]) {
   if(!validKey(key)||typeof text!=='string'||!text.trim()) throw Error('항목명과 확정 원문이 필요합니다.');
+  const aliases=matchingKeys(unit,key);
+  if(aliases.length>1)throw Error('같은 항목의 확정 ID가 여러 개여서 변경을 중단했습니다.');
+  key=aliases[0]??key;
   const previous=unit.items[key]||null;
   const current={text,links,version:(previous?.version||0)+1};
   unit.items[key]=current;
@@ -267,10 +280,12 @@ export function confirm(unit,key,text,links=[]) {
 export function decide(unit,id,action) {
   const p=unit.proposals.find(p=>p.id===Number(id));
   if(!p || !['검토 중','보류'].includes(p.status)) throw Error('검토 가능한 제안 번호를 확인하세요.');
+  if(proposalStatus(unit,p)==='확정안으로 대체됨')throw Error('제안 이후 원문이 바뀌었습니다. 최신 확정안으로 다시 검토하세요.');
   if(action==='hold'){p.status='보류';return;}
   if(action==='reject'){p.status='미채택';return;}
   if(action!=='accept') throw Error('알 수 없는 결정');
-  if((unit.items[p.key]?.version||0)!==p.version) throw Error('제안 이후 원문이 바뀌었습니다. 최신 문장으로 다시 검토하세요.');
+  if(designVersion(unit,p.key)!==p.version) throw Error('제안 이후 원문이 바뀌었습니다. 최신 문장으로 다시 검토하세요.');
   confirm(unit,p.key,p.text,p.links);
   p.status='채택';
 }
+

@@ -1,11 +1,12 @@
 import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
 import {extname} from 'node:path';
-import {designSummary,designTurn,exportDesign,unitEvidence,savedDraft,recoverAnswer} from './design-review.mjs';
+import {designSummary,designTurn,exportDesign,unitEvidence,savedDraft,recoverAnswer,viewTurn} from './design-review.mjs';
+import {shellInput} from './cli-input.mjs';
 import {randomUUID} from 'node:crypto';
 import {Attachments,attachmentType} from './attachments.mjs';
 import {Store} from './store.mjs';
-import {prepare,consult,confirm,decide,validKey,modeNames} from './core.mjs';
+import {prepare,consult,confirm,decide,validKey,modeNames,proposalStatus} from './core.mjs';
 
 import {decisionRoute,decisionGuide} from './intent.mjs';
 const live=process.argv.includes('--live');
@@ -38,9 +39,16 @@ const help=`/unit 이름       단원 열기 또는 생성     /units 단원 목
 그 밖의 문장은 현재 단원의 자연어 요청으로 처리합니다.`;
 const display=x=>console.log(typeof x==='string'?x:JSON.stringify(x,null,2));
 const input=createInterface({input:process.stdin,output:process.stdout,terminal:!!process.stdin.isTTY});
+let buffer=null, stopped=false, received=0, consumed=0, discardThrough=0;
+const inspected=new Set();
+input.on('line',()=>{received++;});
+const stop=()=>{stopped=true;buffer=null;input.close();};
+input.on('SIGINT',stop);
+process.on('SIGINT',stop);
 console.log(live?'실제 API 모드 · 질문마다 자료가 외부로 전송되고 비용이 발생할 수 있습니다.':'무료 점검 모드 · 지침과 참고 자료만 구성합니다. 모델 답변은 --live에서 생성됩니다.');
 console.log(help);
 if(design) console.log('/recover 기록번호 · 후보 검증 실패 본문 무료 열람 (번호 생략 시 실패 목록)');
+if(design) console.log('/turn 회차 · 저장된 답변 무료 열람   /candidate 번호 · 후보 검토   /compose · 여러 줄 작성 후 /send 전송 또는 /cancel 취소');
 if(judgment) console.log('v0.9 · 판단 지식 v1.1 · /preview 질문으로 선택 영역과 분량 확인');
 if(expert) console.log((judgment?'v0.9':'v0.8')+' · 실제 협의 1회당 설계와 전문 검토 각 1회. /draft ID 미검토 초안 보기 · /review-retry ID 검토만 다시 실행');
 if(design) console.log('/file 첨부 | 자료명 | 경로  무료 PDF·PNG·JPEG 등록 · /files 목록 · /reading 번호 분석 보기\n/analyze 번호 유료 최초 분석 · /reanalyze 번호 유료 재분석 · /removefile 번호 로컬 원본과 분석 삭제');
@@ -59,8 +67,22 @@ function prompt(){if(process.stdin.isTTY) process.stdout.write('['+name+'] > ');
 prompt();
 try{
   for await(const line of input){
+    consumed++;
+    if(stopped)break;
+    if(consumed<=discardThrough)continue;
+    let sending=false;
     try{
       const msg=checkText(line.trim());
+      let composed;
+      if(design && buffer!==null){
+        if(msg==='/cancel'){buffer=null;display('작성 취소 · 전송 0회');prompt();continue;}
+        if(msg!=='/send'){
+          buffer.push(line);
+          if(buffer.join('\n').length>12000){buffer=null;throw Error('12000자 초과 · 작성 취소');}
+          prompt();continue;
+        }
+        composed=buffer.join('\n').trim();buffer=null;
+      }else if(design && msg==='/compose'){buffer=[];display('여러 줄 입력 · 마지막에 /send 또는 /cancel');prompt();continue;}
       if(!msg){prompt();continue;}
       const split=msg.indexOf(' ');
       const cmd=split<0?msg:msg.slice(0,split);
@@ -71,8 +93,15 @@ try{
       if(cmd==='/quit') break;
       else if(cmd==='/help') display(help);
       else if(cmd==='/units') display(store.names());
-      else if(cmd==='/unit'){store.open(arg);name=arg;target=null;mode=null;if(design) store.event(name,'단원 열기',{});display('현재 단원 '+name);}
+      else if(cmd==='/unit'){store.open(arg);name=arg;target=null;mode=null;inspected.clear();if(design) store.event(name,'단원 열기',{});display('현재 단원 '+name);}
       else if(!unit) throw Error('/unit 단원명 으로 단원을 먼저 여세요.');
+      else if(design && cmd==='/turn')display(await viewTurn(unit,Number(arg),store.events(name)));
+      else if(design && cmd==='/candidate'){
+        const p=unit.proposals.find(p=>p.id===Number(arg));
+        if(!p)throw Error('후보 번호를 확인하세요.');
+        display({번호:p.id,항목:p.key,상태:proposalStatus(unit,p),문안:p.text,연결:p.links});
+        inspected.add(p.id);
+      }
       else if(design && cmd==='/recover'){
         const events=store.events(name);
         if(!arg) display(events.filter(e=>e.kind==='회차 실패'||e.kind==='전문 설계 회차 실패')
@@ -137,6 +166,9 @@ try{
       }
       else if(['/hold','/accept','/reject'].includes(cmd)){
         const [id,...rest]=arg.split('|');
+        if(design && cmd==='/accept' && !inspected.has(Number(id)) && unit.turns.some(t=>
+          t.trace?.withheld && t.trace.receipt?.includes('#'+Number(id)+' ')))
+          throw Error('본문이 보류된 회차의 후보입니다. /candidate '+Number(id)+' 로 문안을 먼저 확인하세요.');
         decide(unit,id.trim(),cmd.slice(1));
         const p=unit.proposals.find(p=>p.id===Number(id));
         const reason=rest.join('|').trim();
@@ -152,8 +184,9 @@ try{
       else if(cmd==='/history') display({변경:unit.history,대화:unit.turns.map(({request,answer})=>({request,answer}))});
       else if(cmd==='/trace') display(unit.turns.at(-1)?.trace||'이 단원에서 완료된 호출이 없습니다.');
       else {
-        if(cmd.startsWith('/')&&!['/askfile','/preview'].includes(cmd)) throw Error('/help에서 명령을 확인하세요.');
-        const request=cmd==='/askfile'?textFile(arg):cmd==='/preview'?arg:msg;
+        if(cmd.startsWith('/')&&!['/askfile','/preview'].includes(cmd) && composed===undefined) throw Error('/help에서 명령을 확인하세요.');
+        const request=composed??(cmd==='/askfile'?textFile(arg):cmd==='/preview'?arg:msg);
+        if(design && request.split(/\r?\n/).some(s=>shellInput(s.trim())))throw Error('PowerShell 입력으로 인식했습니다. 전송 0회.');
         if(!request.trim()) throw Error('질문을 입력하세요.');
         const route=decisionRoute(request);
         if(route!=='consult') display(decisionGuide);
@@ -176,15 +209,25 @@ try{
             최근대화수:Math.min(4,unit.turns.length),교사메모수:unit.notes?.length??0});
           else display({무료점검:true,실제호출:false,주된요청:prepared.mode,요청해석:prepared.intent,전송예정:JSON.parse(prepared.body.input),지침:prepared.body.instructions});
         } else{
+          sending=true;
+          if(design && process.stdin.isTTY && !cmd.startsWith('/')){
+            await new Promise(done=>setImmediate(done));
+            if(stopped)break;
+            if(received>consumed)throw Error('여러 줄 붙여넣기 · 전송하지 않았습니다. /compose 또는 /askfile을 사용하세요.');
+          }
           const options={...profile,target,mode,readings:files?.context(name,request)};
           const next=design?await designTurn(store,name,rev,unit,request,options,input):await consult(unit,request,options);
           if(!design) store.save(name,rev,next);
           display(next.turns.at(-1).answer);
-          for(const p of next.proposals.slice(unit.proposals.length)) display('검토 후보 #'+p.id+' · '+p.key+' · '+p.text);
+          for(const p of next.proposals.slice(unit.proposals.length)){
+            display('검토 후보 #'+p.id+' · '+p.key+' · '+p.text);
+            inspected.add(p.id);
+          }
           if(next.proposals.length>unit.proposals.length) display('사용 안내 · /accept 번호로 채택하거나 /hold 번호로 보류할 수 있습니다.');
         }
       }
     }catch(error){console.error('처리 안내 · '+error.message);}
+    finally{if(sending && process.stdin.isTTY)discardThrough=received;}
     prompt();
   }
-}finally{input.close();store.close();}
+}finally{process.removeListener('SIGINT',stop);input.close();store.close();}

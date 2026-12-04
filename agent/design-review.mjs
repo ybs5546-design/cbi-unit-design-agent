@@ -1,7 +1,7 @@
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {blank,callModel,configuredTimeoutMs,prepare,consultPrepared} from './core.mjs';
+import {blank,callModel,configuredTimeoutMs,prepare,consultPrepared,proposalStatus} from './core.mjs';
 import {hash,reviewerBody,refine,stageCall} from './expert-review.mjs';
 import {curriculumForTurn} from './curriculum-mcp.mjs';
 
@@ -147,7 +147,7 @@ export function designSummary(unit){
   for(const [key,item] of Object.entries(unit.items)) lines.push('- '+key+' · '+item.text);
   if(!Object.keys(unit.items).length) lines.push('확정된 항목 없음');
   lines.push('','## 제안과 처리 상태','');
-  for(const p of unit.proposals) lines.push('- #'+p.id+' '+p.key+' ['+p.status+'] '+p.text);
+  for(const p of unit.proposals) lines.push('- #'+p.id+' '+p.key+' ['+proposalStatus(unit,p)+'] '+p.text);
   if(!unit.proposals.length) lines.push('등록된 후보 없음');
   lines.push('','## 교사가 기록한 판단 근거·쟁점','');
   for(const n of unit.notes??[]) lines.push('- '+n.text);
@@ -163,4 +163,25 @@ export function exportDesign(store,unit){
   writeFileSync(join(dir,'단원설계.md'),lines.join('\n'),'utf8');
   writeFileSync(join(dir,'검토기록.json'),JSON.stringify({unit,events:store.events(unit.title)},null,2),'utf8');
   return dir;
+}
+// Revalidate a stored turn under its original scope. No call, save or proposal registration.
+export async function viewTurn(unit,number,events){
+  const turn=unit.turns[number-1];
+  if(!turn)throw Error('대화 회차 번호를 확인하세요.');
+  if(!turn.trace?.withheld)return turn.answer;
+  const saved=events.find(e=>e.kind==='응답 저장' && e.detail.observed?.modelAnswer===turn.trace.modelAnswer &&
+    e.detail.answer===turn.answer && events.some(q=>q.kind==='교사 질문' && q.detail.attempt===e.detail.attempt && q.detail.question===turn.request));
+  const obs=saved?.detail.observed;
+  const request=saved && events.find(e=>e.kind==='전송 준비' && e.detail.attempt===saved.detail.attempt)?.detail.body;
+  if(!request || obs.httpStatus!==200 || obs.apiStatus!=='completed' || obs.refusal)throw Error('완료된 원본을 확인할 수 없습니다.');
+  const result=JSON.parse(obs.outputText);
+  if(result.answer!==obs.modelAnswer || hash(result.proposals)!==hash(turn.trace.modelProposals))throw Error('원본 대조 실패');
+  if((process.env.OPENAI_API_KEY && result.answer.includes(process.env.OPENAI_API_KEY)) ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f]|\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(result.answer))
+    throw Error('인증 정보 또는 제어 문자가 포함되어 열람할 수 없습니다.');
+  const c=JSON.parse(request.input).context;
+  const next=await consultPrepared({...blank(c.unit),items:c.confirmed},turn.request,{body:request,intent:c.intent,mode:c.intent.primary,trace:{}},async()=>({result}));
+  const t=next.turns[0];
+  if(t.trace.withheld || t.trace.internalTermsDetected)throw Error('재검증에서도 본문 보류 · '+JSON.stringify(t.trace.validation));
+  return '저장된 본문 무료 재검증 · 기존 후보 재등록 없음\n'+t.answer.slice(0,-('\n\n'+t.trace.receipt).length);
 }
