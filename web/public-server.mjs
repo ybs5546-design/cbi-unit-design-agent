@@ -1,11 +1,13 @@
 import http from 'node:http';
-import {randomBytes,timingSafeEqual} from 'node:crypto';
+import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdirSync,readFileSync} from 'node:fs';
+import {mkdirSync,readFileSync,existsSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
 import {makeServer} from './server.mjs';
+import {configuredCloud} from './supabase-store.mjs';
+import {BufferedResponse} from './buffered-response.mjs';
 
 const assets=fileURLToPath(new URL('.',import.meta.url));
 const integer=(value,fallback)=>{const n=Number(value??fallback);if(!Number.isSafeInteger(n)||n<0)throw Error('횟수 설정은 0 이상의 정수여야 합니다.');return n;};
@@ -21,6 +23,7 @@ export function makePublicServer({
  allowLive=process.env.CBI_ALLOW_LIVE==='true',
  backend=makeServer,
  secure=true,
+ persistence=configuredCloud(folder),
 }={}){
  if(!origin||new URL(origin).origin!==origin||!(secure?origin.startsWith('https://'):origin.startsWith('http://127.0.0.1:')))throw Error('공개 주소 CBI_PUBLIC_ORIGIN을 정확히 설정하세요.');
  if(allowLive&&accessCode.length<16)throw Error('실제 AI 허용에는 16자 이상의 체험 접근 코드가 필요합니다.');
@@ -29,11 +32,15 @@ export function makePublicServer({
  db.exec('CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, authorized INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS attempts(token TEXT PRIMARY KEY, session TEXT NOT NULL, day TEXT NOT NULL);');
  db.exec('CREATE TABLE IF NOT EXISTS resource_use(session TEXT PRIMARY KEY, actions INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0)');
  const children=new Map(),opening=new Map(),loginAttempts=new Map();
- let active=false;
+ let active=false,cloudBusy=false,cloudOwner=null,offlineRead=false,cloudStage='';
  async function child(id){
-  if(children.has(id))return children.get(id);
   if(opening.has(id))return opening.get(id);
   const task=(async()=>{
+   if(persistence&&!offlineRead)await persistence.restoreSession(id,async()=>{
+    const previous=children.get(id);
+    if(previous){previous.closeAllConnections();await new Promise(r=>previous.close(r));children.delete(id);}
+   });
+   if(children.has(id))return children.get(id);
    const server=backend({folder:join(folder,'sessions',id),allowLive});
    server.listen(0,'127.0.0.1');await once(server,'listening');
    children.set(id,server);return server;
@@ -46,7 +53,7 @@ export function makePublicServer({
   for await(const chunk of req){count+=chunk.length;if(count>12*1024*1024)throw Error('요청 크기 제한을 초과했습니다.');chunks.push(chunk);}
   return Buffer.concat(chunks);
  }
- const server=http.createServer(async(req,res)=>{
+ async function handle(req,res){
   let ownsSlot=false;
   try{
    res.setHeader('X-Content-Type-Options','nosniff');
@@ -68,7 +75,8 @@ export function makePublicServer({
     id=randomBytes(32).toString('hex');db.prepare('INSERT INTO sessions(id) VALUES(?)').run(id);session={id,authorized:0};
     res.setHeader('Set-Cookie','cbi_session='+id+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000'+(secure?'; Secure':''));
    }
-   const raw=req.method==='POST'?await read(req):null;
+   res._cbiSession=id;
+   const raw=req.method==='POST'?(req._cbiBody??await read(req)):null;
    const b=raw?JSON.parse(raw):{};
    if(url.pathname==='/api/access'&&req.method==='POST'){
     // A process-wide attempt limit prevents rotating cookies from bypassing the gate.
@@ -101,6 +109,7 @@ export function makePublicServer({
      db.prepare('INSERT INTO attempts VALUES(?,?,?)').run(b.token,id,day);
      db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');return json(res,429,{error:e.message.includes('한도')?e.message:'이미 시도한 요청입니다. 저장 상태를 먼저 확인하세요.'});}
+    if(persistence)await persistence.saveControl(db,cloudOwner);
     active=true;ownsSlot=true;
    }
    const target=await child(id);
@@ -125,6 +134,58 @@ export function makePublicServer({
    if(!res.headersSent)json(res,400,{error:'요청을 처리하지 못했습니다. 입력과 저장 상태를 확인하세요. 자동 재시도하지 않습니다.'});
    else res.end();
   }finally{if(ownsSlot)active=false;}
+ }
+ const server=http.createServer(async(req,res)=>{
+  const path=new URL(req.url,origin).pathname;
+  if(!persistence||!path.startsWith('/api/'))return handle(req,res);
+  if(path==='/api/status'){
+   const id=/(?:^|;\s*)cbi_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+   if(!id||!db.prepare('SELECT id FROM sessions WHERE id=?').get(id))return json(res,403,{error:'현재 단원을 다시 열어 주세요.'});
+   if(cloudStage)return json(res,200,{stage:cloudStage});
+   return handle(req,res);
+  }
+  if(req.headers.host!==new URL(origin).host||req.method==='POST'&&
+    (req.headers.origin!==origin||req.headers['content-type']!=='application/json'||req.headers['x-workspace']!=='local'))
+    return json(res,403,{error:'현재 웹 화면에서 요청해 주세요.'});
+  if(cloudBusy)return json(res,429,{error:'다른 저장·협의 요청이 진행 중입니다. 완료 후 다시 시도하세요.'});
+  cloudBusy=true;cloudStage='Supabase 자료 불러오기';const owner=randomUUID();let acquired=false;
+  const capture=new BufferedResponse();
+  try{
+   if(req.method==='POST')req._cbiBody=await read(req);
+   await persistence.acquire(owner);acquired=true;cloudOwner=owner;
+   await persistence.restoreControl(db,owner);
+   if(path==='/api/sync'&&req.method==='POST'){
+    const id=/(?:^|;\s*)cbi_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+    if(!id||!db.prepare('SELECT id FROM sessions WHERE id=?').get(id))throw Error('단원을 다시 열어 주세요.');
+    capture._cbiSession=id;json(capture,200,{message:'Supabase 영구 저장을 확인했습니다. AI 호출은 하지 않았습니다.'});
+   }else{cloudStage='';await handle(req,capture);}
+   cloudStage='Supabase 영구 저장';
+   await persistence.saveSession(capture._cbiSession,owner);
+   await persistence.saveControl(db,owner);
+   if(path==='/api/index'&&capture.statusCode===200){
+    const data=JSON.parse(capture.body);data.storage={mode:'supabase',synced:true};
+    json(capture,200,data);
+   }
+  }catch{
+   const id=capture._cbiSession||/(?:^|;\s*)cbi_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+   let exportRequest=false;
+   try{exportRequest=path==='/api/action'&&JSON.parse(req._cbiBody||'{}').action==='export';}catch{}
+   const local=Boolean(id&&db.prepare('SELECT id FROM sessions WHERE id=?').get(id)&&existsSync(join(folder,'sessions',id,'units.sqlite')));
+   if(local&&(req.method==='GET'||exportRequest)){
+    // Retain access to the local paid answer and backups during a cloud outage.
+    if(!capture.body.length){offlineRead=true;await handle(req,capture);offlineRead=false;}
+    if(path==='/api/index'&&capture.statusCode===200){
+     const data=JSON.parse(capture.body);data.paid=false;data.storage={mode:'supabase',synced:false};json(capture,200,data);
+    }
+   }else{
+    json(capture,503,{error:'Supabase 영구 저장을 완료하지 못했습니다. 현재 결과가 서버에 남아 있을 수 있으니 내보내기로 보관하고 저장 연결을 확인하세요. AI 요청을 자동 재전송하지 않습니다.'});
+   }
+  }finally{
+   offlineRead=false;cloudOwner=null;
+   if(acquired)await persistence.release(owner);
+   cloudBusy=false;cloudStage='';
+  }
+  capture.flush(res);
  });
  server.on('close',()=>{
   for(const s of children.values()){s.closeAllConnections();s.close();}

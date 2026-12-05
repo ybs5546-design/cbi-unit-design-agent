@@ -19,8 +19,8 @@ const {decisionRoute,decisionGuide}=await import('../agent/intent.mjs');
 function demand(condition,message){if(!condition)throw Error(message);}
 function string(value,max){demand(typeof value==='string' && value.trim() && value.length<=max,'입력 길이와 필수 항목을 확인하세요.');return value.trim();}
 function secret(value){
-  const key=process.env.OPENAI_API_KEY;
-  return (key && value.includes(key)) || /\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(value);
+  const keys=[process.env.OPENAI_API_KEY,process.env.SUPABASE_SERVICE_ROLE_KEY];
+  return keys.some(key=>key&&value.includes(key)) || /\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(value);
 }
 function safeSend(res,status,value,type='application/json; charset=utf-8'){
   const data=typeof value==='string'?value:JSON.stringify(value);
@@ -38,7 +38,7 @@ function mockResponse(p){
   return {result:{answer:'**모의 협의 의견**\n\n두 사례를 비교해 학생이 설명할 관계를 검토해 보세요.\n\n'+text,
     proposals:!p.intent.reviewOnly && numbered && !['차시','평가'].includes(numbered)?[{key:numbered,text,links:[]}]:[]},actualModel:'local-mock'};
 }
-export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,simulate=mockResponse}={}){
+export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,simulate=mockResponse,model=callModel}={}){
   const store=new Store(folder),files=new Attachments(store),busy=new Map();
   const paid=()=>Boolean(allowLive && process.env.OPENAI_API_KEY);
   store.db.exec('CREATE TABLE IF NOT EXISTS web_requests(id TEXT PRIMARY KEY, unit TEXT NOT NULL, action TEXT NOT NULL, status TEXT NOT NULL)');
@@ -159,7 +159,7 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
               판단지식:p.trace.judgment.version,선택원리:p.trace.judgment.ids,참고:p.trace.sources.map(x=>x.file),생성호출:0}});
             const next=await consultPrepared(unit,question,p,async payload=>{
               progress(b.mode==='mock'?'무료 모의 응답 준비':'API 요청 시작');
-              return b.mode==='mock'?await simulate(p):await callModel(payload,()=>{},{progress,timeoutMs:300000});
+              return b.mode==='mock'?await simulate(p):await model(payload,()=>{},{progress,timeoutMs:300000});
             });
             progress('검증 및 저장');const t=next.turns.at(-1);t.trace.webMode=b.mode;
             if(['analysis','curriculumCore','핵심아이디어','concepts','G','Q','E','L'].includes(b.stage))t.trace.webStage=b.stage;

@@ -139,6 +139,14 @@ function render(){
   if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
   $('current').textContent=unit?.name||'단원 선택';$('meta').textContent=unit?[unit.meta.subject,unit.meta.grade].join(' · '):'개념기반 탐구수업';
   $('unitbar').replaceChildren(el('small',index.cloud&&!index.paid?'접근 코드 연결 후 실제 협의 가능':mode==='live'?'유료 협의 · 판단 v'+version:'무료 모의 협의 · 판단 v'+version));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
+  const storageNotice=$('storageNotice');
+  if(storageNotice){
+    storageNotice.hidden=!index.storage;storageNotice.replaceChildren();
+    if(index.storage){
+      storageNotice.append(el('p',index.storage.synced?'Supabase에 저장됨 · 같은 브라우저에서 다시 이어갈 수 있습니다.':'Supabase 저장 미완료 · 현재 서버에 남은 자료를 내보내 보관하세요. AI 요청은 연결 복구 후 사용할 수 있습니다.'));
+      if(!index.storage.synced)storageNotice.append(button('저장 다시 시도',run(async()=>{await api('sync',{});await reload(unit?.name);status('Supabase 저장을 확인했습니다. AI 호출은 하지 않았습니다.');})));
+    }
+  }
   for(const id of ['sources','standards','timeline','items','notes','target'])$(id).replaceChildren();
   const options=['','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
   for(const k of new Set(options))$('target').add(new Option(k||'전체 범위',k));
@@ -225,6 +233,7 @@ $('add').onclick=()=>modal('수업 자료 추가',box=>{
 const request=()=>({text:$('request').value,target:$('target').value,stage:guidedStage,version});
 $('previewBtn').onclick=run(async()=>{const r=await action('preview',request());const d=el('details');d.open=true;d.append(el('summary','무료 요청 미리보기'),pre(r.preview));$('preview').replaceChildren(d);});
 $('send').onclick=run(async()=>{
+  if(index.storage&&!index.storage.synced)throw Error('먼저 Supabase 저장 연결을 복구해 주세요. 새 AI 요청을 전송하지 않았습니다.');
   if(index.cloud&&!index.paid)throw Error('상단의 실제 에이전트 연결에서 체험 접근 코드를 입력해 주세요.');
   if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 모델로 보내 유료 응답을 1회 생성할까요?'))return;
   await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});guidedStage=null;sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;

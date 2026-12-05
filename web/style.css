@@ -8,3 +8,7 @@ header #cloudAccess { font-size: 12px; max-width: 145px; }
 .stageGuide select { min-width: 0; max-width: 60%; }
 #items > details > button { margin: 6px 4px 0 0; font-size: 12px; }
 @media (max-width: 650px) { .stageGuide { gap: 5px; } .stageGuide label { width: 100%; } }
+#storageNotice { padding: 8px 6%; border-bottom: 1px solid var(--line); background: #eff4e9; font-size: 12px; line-height: 1.6; flex-shrink: 0; }
+#storageNotice[hidden] { display: none; }
+#storageNotice p { margin: 0; }
+#storageNotice button { margin-top: 5px; }
