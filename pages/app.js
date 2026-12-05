@@ -1,0 +1,175 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
+const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b;};
+const pre=text=>el('pre',typeof text==='string'?text:JSON.stringify(text,null,2));
+const empty=text=>el('p',text,'muted');
+let index={},unit=null,working=false,version='1.1',mode='mock',formAction=null;
+const groups=[['개념렌즈','개념렌즈',/렌즈/],['관련 개념','관련개념',/^관련개념$/],['핵심 아이디어','핵심아이디어',/^핵심아이디어$/],['일반화','G',/^G\d+$/],['탐구질문','Q',/^Q\d+$/],['차시별 수업','L',/^L\d+$/],['평가 및 전이','E',/^E\d+$/]];
+async function api(path,payload){
+  if(window.pagesApi)return window.pagesApi(path,payload);
+  const r=await fetch('/api/'+path,payload?{method:'POST',headers:{'Content-Type':'application/json','X-Workspace':'local'},body:JSON.stringify(payload)}:{});
+  const data=await r.json();if(!r.ok)throw Error(data.error||'요청을 마치지 못했습니다.');return data;
+}
+function draftKey(){return 'cbi-web-draft:'+unit?.name;}
+function status(msg){$('status').textContent=msg;}
+function lock(value){
+  working=value;
+  $('request').disabled=value||!unit;
+  for(const n of document.querySelectorAll('button,select'))n.disabled=value;
+  if(!value){for(const id of ['send','previewBtn','add','evidence','note','download','target'])$(id).disabled=!unit;}
+}
+async function reload(name){
+  if(name!==unit?.name){$('preview').replaceChildren();$('target').dataset.value='';}
+  index=await api('index');unit=name && index.units.includes(name)?await api('unit?unit='+encodeURIComponent(name)):null;
+  if(unit)localStorage.setItem('cbi-web-unit',name);render();
+}
+async function action(type,data={},name=unit?.name){
+  if(working)throw Error('진행 중인 요청이 있습니다.');
+  const rev=unit?.rev;lock(true);status('요청 준비 중…');
+  const timer=setInterval(async()=>{try{const r=await api('status?unit='+encodeURIComponent(name));if(working && r.stage)status(r.stage+'…');}catch{}},600);
+  try{
+    const r=await api('action',{action:type,name,rev,...data});
+    await reload(name);status(r.message||'무료 점검 완료 · 생성 호출 0회');return r;
+  }catch(e){
+    try{await reload(name);}catch{}
+    status(e.message+(data.mode==='live'?' · 과금 여부는 사용 기록에서 확인하세요.':''));throw e;
+  }finally{clearInterval(timer);lock(false);}
+}
+function run(fn){return async()=>{try{await fn();}catch(e){status(e.message);}};}
+function modal(title,build,submit,label='저장'){
+  $('dialogTitle').textContent=title;$('controls').replaceChildren();$('formError').textContent='';
+  build($('controls'));formAction=submit;$('submit').textContent=label;$('submit').hidden=!submit;$('dialog').showModal();
+}
+function field(box,label,id,val='',options=null,type='text'){
+  const l=el('label',label);l.htmlFor='field-'+id;box.append(l);
+  const n=el(options?'select':type==='area'?'textarea':'input');n.id=l.htmlFor;n.name=id;
+  if(options)for(const [v,t] of options)n.add(new Option(t,v));else if(type==='area')n.rows=4;else n.type=type;
+  if(type!=='file')n.value=val;box.append(n);return n;
+}
+$('close').onclick=()=>$('dialog').close();
+$('form').onsubmit=async e=>{
+  e.preventDefault();if(!formAction||working)return;
+  const data=Object.fromEntries(new FormData(e.currentTarget));
+  try{await formAction(data);$('dialog').close();}catch(err){$('formError').textContent=err.message;}
+};
+function metaForm(create){
+  modal(create?'새 단원 만들기':'단원 정보',box=>{
+    if(create)field(box,'단원명','name');
+    field(box,'교과','subject',create?'':unit.meta.subject);
+    field(box,'학년군','grade',create?'5~6학년군':unit.meta.grade,[['1~2학년군','1~2학년군'],['3~4학년군','3~4학년군'],['5~6학년군','5~6학년군']]);
+  },d=>action(create?'create':'meta',d,create?d.name:unit.name),create?'단원 만들기':'저장');
+}
+function inline(node,text){
+  for(const s of text.split(/(\*\*[^*]+\*\*)/g))node.append(s.startsWith('**')?el('strong',s.slice(2,-2)):document.createTextNode(s));
+}
+function markdown(text){
+  const box=el('div'),lines=text.split('\n');let list=null;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(line.startsWith('|') && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i+1]||'')){
+      list=null;const wrap=el('div',null,'tablewrap'),table=el('table');let j=i;
+      while(j<lines.length && lines[j].trim().startsWith('|')){
+        if(j!==i+1){const tr=el('tr');for(const c of lines[j].trim().replace(/^\||\|$/g,'').split('|')){const cell=el(j===i?'th':'td');inline(cell,c.trim());tr.append(cell);}table.append(tr);}j++;
+      }wrap.append(table);box.append(wrap);i=j-1;continue;
+    }
+    const li=line.match(/^([-*]|\d+\.)\s+(.*)/);
+    if(li){const tag=/\d/.test(li[1])?'ol':'ul';if(list?.localName!==tag){list=el(tag);box.append(list);}const n=el('li');inline(n,li[2]);list.append(n);continue;}
+    list=null;if(!line)continue;const n=el(/^#{1,6} /.test(line)?'h4':'p');inline(n,line.replace(/^#{1,6} /,''));box.append(n);
+  }return box;
+}
+function edit(key){
+  const rich=index.fields[key[0]],item=unit.items[key]||{},multi=/^[GQLE]$/.test(key);
+  modal('교사 확정안 편집',box=>{
+    field(box,'항목 ID','key',multi?key+(1+Math.max(0,...Object.keys(unit.items).filter(k=>new RegExp('^'+key+'\\d+$').test(k)).map(k=>Number(k.slice(1))))):key).readOnly=true;
+    field(box,'확정 문안','text',item.text||'',null,'area');field(box,'연결할 확정 항목 ID (쉼표로 구분)','links',(item.links||[]).join(', '));
+    for(const k of rich||[])field(box,k,k,item.details?.[k]||'');
+  },d=>action('set',{key:d.key,text:d.text,links:d.links.split(',').map(x=>x.trim()).filter(Boolean),details:rich?Object.fromEntries(rich.map(k=>[k,d[k]])):undefined}),'이 문안으로 확정');
+}
+function candidate(p){
+  const box=el('article',null,'candidate');box.append(el('h3','검토 후보 #'+p.id+' · '+p.key+' · '+p.status),el('p',p.text));
+  if(p.details)box.append(pre(p.details));if(p.links.length)box.append(empty('연결 · '+p.links.join(', ')));
+  if(['검토 중','보류'].includes(p.status))for(const [v,t] of [['accept','수용·확정'],['hold','보류'],['reject','거절']]){
+    box.append(button(t,run(async()=>{if(confirm('#'+p.id+' 후보를 '+t+'할까요?'))await action('decision',{id:p.id,choice:v});})));
+  }return box;
+}
+function render(){
+  $('units').replaceChildren(...index.units.map(name=>{const b=button(name,run(async()=>{await reload(name);$('preview').replaceChildren();status('');$('library').classList.remove('open');}));if(name===unit?.name)b.className='active';return b;}));
+  if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
+  $('current').textContent=unit?.name||'단원 선택';$('meta').textContent=unit?[unit.meta.subject,unit.meta.grade].join(' · '):'개념기반 탐구수업';
+  $('unitbar').replaceChildren(el('small',mode==='live'?'유료 협의 · 판단 v'+version:'공개 체험 · 무료 모의 협의'));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
+  for(const id of ['sources','standards','timeline','items','notes','target'])$(id).replaceChildren();
+  const options=['','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
+  for(const k of new Set(options))$('target').add(new Option(k||'전체 범위',k));
+  $('target').value=options.includes(prev)?prev:'';
+  $('request').value=unit?sessionStorage.getItem(draftKey())||'':'';
+  if(!unit?.turns.length){
+    const box=el('div',null,'empty');box.append(el('h2',unit?'첫 협의를 시작하세요':'어떤 단원을 설계할까요?'),
+      el('p',unit?'자료를 등록하거나 검토하고 싶은 설계 요소부터 질문해 주세요.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
+    if(!unit)box.append(button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
+  }
+  for(const t of unit?.turns||[]){
+    const teacher=el('article',null,'turn teacher');teacher.append(el('h3','교사의 요청'),el('p',t.request));
+    const reply=el('article',null,'turn');reply.append(el('h3',t.mode==='mock'?'에이전트 협의 의견 · 무료 모의 응답':'에이전트 협의 의견'),markdown(t.answer));
+    if(t.receipt)reply.append(el('div','실제 처리 결과\n'+t.receipt,'receipt'));$('timeline').append(teacher,reply);
+  }
+  for(const p of unit?.proposals||[])$('timeline').append(candidate(p));
+  for(const s of unit?.sources||[]){const details=el('details');details.append(el('summary',s.title),empty(s.kind),el('p',s.text));$('sources').append(details);}
+  for(const f of unit?.files||[]){
+    const details=el('details');details.append(el('summary',f.title),el('p',f.filename+' · '+f.pages+'쪽 · '+f.status));
+    if(f.analyzedAt)details.append(button('판독 결과',run(async()=>{const r=await api('reading?unit='+encodeURIComponent(unit.name)+'&id='+f.id);modal('첨부 판독 · 미대조',box=>box.append(pre(r.reading)),null);})));
+    details.append(button(f.analyzedAt?'유료 재판독':'유료 판독',run(async()=>{
+      if(!index.paid)throw Error('PDF·이미지 판독은 로컬 서버판에서 지원합니다. 공개 체험판에서는 TXT·Markdown을 등록해 주세요.');
+      if(confirm('이 파일을 외부 API로 보내 유료 판독할까요?'))await action('analyze',{id:f.id,again:!!f.analyzedAt,mode:'live',approved:true,token:crypto.randomUUID()});
+    })),button('삭제',run(async()=>{if(confirm('원본과 판독 결과를 삭제할까요?'))await action('remove',{id:f.id});})));$('sources').append(details);
+  }
+  if(!$('sources').children.length)$('sources').append(empty('등록한 자료가 없습니다.'));
+  for(const s of unit?.evidence||[]){const d=el('details');d.append(el('summary',s.code),el('p',s.text),empty('MCP 확인 상태 · '+s.verificationStatus),pre(s.location??s.sourceRefs));$('standards').append(d);}
+  if(!$('standards').children.length)$('standards').append(empty(unit?.evidenceStatus||'조회한 근거가 없습니다.'));
+  for(const [label,key,rx] of groups){
+    const d=el('details'),sm=el('summary',label),rows=Object.entries(unit?.items||{}).filter(([k])=>rx.test(k));
+    const count=(unit?.proposals||[]).filter(p=>rx.test(p.key)&&['검토 중','보류'].includes(p.status)).length;
+    sm.append(el('small',(rows.length?'확정 '+rows.length:'미설계')+(count?' · 후보 '+count:'')));d.append(sm);
+    for(const [k,v] of rows){d.append(el('p',k+' · '+v.text));if(v.details)d.append(pre(v.details));if(v.links?.length)d.append(empty('연결 · '+v.links.join(', ')));d.append(button('수정',()=>edit(k)));}
+    if(unit&&(!rows.length||key.length===1))d.append(button('＋ 직접 작성',()=>edit(key)));$('items').append(d);
+  }
+  for(const n of unit?.notes||[])$('notes').append(el('p',n.text));
+  if(!$('notes').children.length)$('notes').append(empty('저장한 메모가 없습니다.'));
+  lock(working);
+}
+$('new').onclick=()=>metaForm(true);
+$('request').oninput=()=>{if(unit)sessionStorage.setItem(draftKey(),$('request').value);};
+$('target').onchange=()=>$('target').dataset.value=$('target').value;
+$('settings').onclick=()=>modal('협의 설정',box=>{
+  field(box,'설계 판단 지식','version',version,[['1.1','v1.1 · 기본'],['1.2','v1.2 · 보강']]);
+  field(box,'협의 모드','mode',mode,[['mock','무료 모의 응답'],...(index.paid?[['live','실제 API · 유료']]:[])]);
+  box.append(empty('공개 체험판 · 실제 AI 호출 없이 동작하는 예시입니다. 판단 지식 선택은 실제 모델 응답에 적용되지 않습니다.'));
+},d=>{version=d.version;mode=d.mode;render();},'적용');
+$('note').onclick=()=>modal('판단 근거 메모',box=>field(box,'기억할 이유·수업 여건·쟁점','text','',null,'area'),d=>action('note',d));
+$('evidence').onclick=run(()=>action('evidence'));
+$('add').onclick=()=>modal('수업 자료 추가',box=>{
+  field(box,'자료명','title');field(box,'자료 구분','kind','교사 제공 발췌',[['교사 제공 발췌','교사 제공 발췌 · 미대조'],['교사 해석','교사 해석']]);
+  field(box,'본문을 붙여 넣거나 파일을 선택하세요','text','',null,'area');
+  field(box,'파일 선택','file','',null,'file').accept='.txt,.md,.pdf,.png,.jpg,.jpeg';
+  box.append(empty('텍스트 15,000자 · 파일당 8MiB · PDF 1~12쪽 · 이미지 16MP, 한 변 8,192px 이하. 첨부는 무료이며 판독은 별도 유료 요청입니다. 학생 식별 정보는 제외해 주세요.'));
+},async d=>{
+  if(!d.file.size)return action('source',d);
+  if(d.file.size>8388608)throw Error('파일은 최대 8MiB입니다.');
+  const title=d.title.trim()||d.file.name;
+  if(/\.(md|txt)$/i.test(d.file.name))return action('source',{title,kind:d.kind,text:new TextDecoder('utf-8',{fatal:true}).decode(await d.file.arrayBuffer())});
+  const reader=new FileReader();const data=await new Promise((ok,no)=>{reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=no;reader.readAsDataURL(d.file);});
+  return action('upload',{title,filename:d.file.name,data});
+},'자료 등록');
+const request=()=>({text:$('request').value,target:$('target').value,version});
+$('previewBtn').onclick=run(async()=>{const r=await action('preview',request());const d=el('details');d.open=true;d.append(el('summary','무료 요청 미리보기'),pre(r.preview));$('preview').replaceChildren(d);});
+$('send').onclick=run(async()=>{
+  if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 모델로 보내 유료 응답을 1회 생성할까요?'))return;
+  await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;
+});
+$('download').onclick=()=>modal('설계안 내보내기',box=>{
+  field(box,'다운로드할 문서','kind','final',[['final','교사용 최종안 · Markdown'],['record','전체 협의 기록 · Markdown'],['audit','기술 감사 자료 · JSON']]);box.append(empty('전체 기록과 감사 자료에는 교사 자료와 사적인 대화가 포함됩니다.'));
+},async d=>{const r=await action('export',d);const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([r.content],{type:'text/plain;charset=utf-8'}));link.download=r.filename;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);},'다운로드');
+$('leftToggle').onclick=()=>{$('plan').classList.remove('open');$('library').classList.toggle('open');};
+$('rightToggle').onclick=()=>{$('library').classList.remove('open');$('plan').classList.toggle('open');};
+reload(localStorage.getItem('cbi-web-unit')).catch(e=>status(e.message));
+
