@@ -1,0 +1,19 @@
+{
+  "reviewDate": "2026-12-05",
+  "items": [
+    {
+      "file": "resources/02_단원설계_요청과기초자료/비와_비율/비와 비율 최초 설계 요청문.txt",
+      "original": "local-materials/03_비와_비율/비와 비율 최초 설계 요청문.txt",
+      "originalSha256": "b9a1581ef3f967410e415c5a31f9885e9b881a14d2613fb6c90e4ef6b8cd3969",
+      "publishedSha256": "b9a1581ef3f967410e415c5a31f9885e9b881a14d2613fb6c90e4ef6b8cd3969",
+      "changes": []
+    },
+    {
+      "file": "resources/02_단원설계_요청과기초자료/과학과_나의_진로/과학과_나의_진로_공동설계_요청문.txt",
+      "original": "local-materials/04_과학과_나의_진로/과학과_나의_진로_공동설계_요청문.txt",
+      "originalSha256": "64b8e279a1402310710f5130452c53d3ae4d9ba8bf06dbcc69aa968111846cc3",
+      "publishedSha256": "64b8e279a1402310710f5130452c53d3ae4d9ba8bf06dbcc69aa968111846cc3",
+      "changes": []
+    }
+  ]
+}
