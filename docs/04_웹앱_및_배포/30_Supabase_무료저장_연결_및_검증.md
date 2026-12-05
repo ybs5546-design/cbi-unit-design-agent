@@ -73,3 +73,9 @@ Render의 해당 Web Service → Environment → Edit에서 다음 항목을 추
 스냅샷은 브라우저별 원본 DB 64MiB, 압축 파일 40MiB로 제한한다. 변경 시 첨부를 포함한 전체 스냅샷을 다시 업로드하므로 큰 자료를 자주 바꾸면 전송량이 증가한다. 정상 저장 뒤 이전 객체를 정리하지만 네트워크 오류로 고아 객체가 남을 수 있어 저장량 확인이 필요하다. 자동 유료 전환이나 자동 생성 재시도는 없다. 원격 저장 연결이 끊긴 동안 로컬에만 있는 결과는 Render가 종료되기 전에 내보내기로 보관해야 한다.
 
 공식 근거: [요금 및 무료 한도](https://supabase.com/pricing), [API 키의 권한과 보관](https://supabase.com/docs/guides/getting-started/api-keys), [Storage 접근 제어](https://supabase.com/docs/guides/storage/security/access-control).
+
+## 실제 배포 점검 추가 기록
+
+2026-12-05 Supabase SQL 실행 성공과 두 테이블의 RLS 및 cbi-private 비공개 상태를 실제 대시보드에서 확인했다. 사용자 백업 확인 후 코드를 커밋·푸시하고 Render Live 배포를 확인했다. 새 Secret 키는 apikey에만 보내도록 공식 인증 방식도 지원했다. 무료 회귀 시험은 101개 모두 통과했다.
+
+실제 웹앱 초기 연결은 RPC HTTP 401로 인증이 거부되었다. 새 코드 배포 성공과 원격 저장 연결 성공을 구별한다. 사용자에게 서버 키 재확인을 요청한 상태이며 실제 단원 저장·재시작 복원은 아직 미검증이다. 키 원문은 열람·기록하지 않았다. 실제 생성 API 호출 0회. 최종 코드 커밋 869428d.
