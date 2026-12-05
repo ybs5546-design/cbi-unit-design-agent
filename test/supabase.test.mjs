@@ -12,6 +12,16 @@ import {SupabaseStore} from '../web/supabase-store.mjs';
 import {mockSupabase} from './supabase-mock.mjs';
 
 const origin='http://127.0.0.1:12346',code='free-supabase-access-code';
+test('Supabase 서버 키 · 새 secret은 apikey로만, legacy는 Bearer 병용',async()=>{
+  for(const key of ['sb_secret_mock_only','legacy-mock-only']){
+    const cloud=new SupabaseStore({folder:'.',url:'https://supabase.test',key:' '+key+' ',fetcher:async(_url,options)=>{
+      assert.equal(options.headers.apikey,key);
+      assert.equal(options.headers.Authorization,key.startsWith('sb_secret_')?undefined:'Bearer '+key);
+      return new Response('[]',{status:200});
+    }});
+    await cloud.state('control');
+  }
+});
 const folder=()=>mkdtempSync(join(tmpdir(),'cbi-supabase-'));
 function persistence(dir,remote){return new SupabaseStore({folder:dir,url:'https://supabase.test',key:'server-only-test-service-role',fetcher:remote.fetcher});}
 async function start(dir,remote,counter={calls:0},limits={}){

@@ -22,7 +22,7 @@ export class SupabaseStore {
   constructor({folder,url,key,fetcher=fetch}){
     if(!url||!key||new URL(url).protocol!=='https:'||new URL(url).username||new URL(url).password)
       throw Error('SUPABASE_URL과 서버 전용 SUPABASE_SERVICE_ROLE_KEY를 확인하세요.');
-    this.folder=folder;this.url=new URL(url).origin;this.key=key;this.fetcher=fetcher;
+    this.folder=folder;this.url=new URL(url).origin;this.key=key.trim();this.fetcher=fetcher;
     this.bucket='cbi-private';this.control=null;this.controlPending=false;
     this.local=new Map();this.pending=new Set();
   }
@@ -30,7 +30,7 @@ export class SupabaseStore {
     let response;
     try{
       response=await this.fetcher(this.url+path,{method,
-        headers:{apikey:this.key,Authorization:'Bearer '+this.key,
+        headers:{apikey:this.key,...(this.key.startsWith('sb_secret_')?{}:{Authorization:'Bearer '+this.key}),
           'Content-Type':binary?'application/octet-stream':'application/json'},
         ...(body!==undefined?{body:binary?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
     }catch{console.error('Supabase 요청 실패 · 네트워크 또는 시간 제한');throw cloudError();}

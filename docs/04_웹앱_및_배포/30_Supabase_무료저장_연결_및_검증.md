@@ -19,7 +19,7 @@
 3. 데이터베이스 암호는 별도로 안전하게 보관한다. 암호와 API 키를 채팅이나 GitHub에 올리지 않는다.
 4. 프로젝트 준비가 끝나면 **SQL Editor → New query**에서 프로젝트의 `deploy/supabase.sql` 전체를 붙여 넣고 실행한다.
 5. **Storage**에서 `cbi-private` 버킷이 생성되었고 **Private**인지 확인한다. 공개 읽기 정책을 추가하지 않는다.
-6. 프로젝트 설정의 API 관련 화면에서 Project URL과 서버 전용 **legacy service_role 키**를 확인한다. `anon`·publishable 키는 이 구현에 사용하지 않는다. 새 `sb_secret_…` 키로의 전환은 별도 검증 대상이다.
+6. 프로젝트 설정의 API 관련 화면에서 Project URL과 서버 전용 **Secret 키(`sb_secret_…`) 또는 legacy service_role 키**를 확인한다. `anon`·publishable 키는 이 구현에 사용하지 않는다. 새 Secret 키는 apikey 헤더로만 전송하고 legacy 키는 기존 Bearer 방식도 함께 사용한다.
 
 SQL은 두 제어 테이블, 세 RPC 함수, 비공개 버킷을 생성한다. 테이블 RLS를 켜고 anon/authenticated 접근을 취소하며 service_role에만 서버 접근 권한을 부여한다. service_role은 강한 권한을 가지므로 Render 서버의 비밀 환경 변수에만 둔다.
 
@@ -33,7 +33,7 @@ Render의 해당 Web Service → Environment → Edit에서 다음 항목을 추
 |---|---|
 | `CBI_STORAGE` | `supabase` |
 | `SUPABASE_URL` | 해당 프로젝트 URL `https://프로젝트식별자.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | 서버 전용 legacy service_role 키 |
+| `SUPABASE_SERVICE_ROLE_KEY` | 서버 전용 Secret 키 또는 legacy service_role 키 |
 
 기존 `OPENAI_API_KEY`, `CBI_ACCESS_CODE`, `CBI_ALLOW_LIVE`, 일일·세션 호출 상한은 유지한다. 사용자가 정한 10회 상한을 변경할 필요가 없다. **Save, rebuild, and deploy**는 서버를 다시 배포하므로 반드시 백업 후 실행한다.
 
