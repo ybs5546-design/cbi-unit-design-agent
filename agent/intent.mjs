@@ -28,7 +28,7 @@ export function canonicalKey(key) {
 export function covers(group,key) {
   group=canonicalKey(group);
   const canonical=canonicalKey(key);
-  return group===canonical || (group==='일반화' && /^G\d+$/.test(canonical)) ||
+  return (group==='차시' && /^L[1-9]\d*$/.test(canonical)) || (group==='평가' && /^E[1-9]\d*$/.test(canonical)) || group===canonical || (group==='일반화' && /^G\d+$/.test(canonical)) ||
     (group==='질문' && /^Q\d+$/.test(canonical));
 }
 function role(tail) {

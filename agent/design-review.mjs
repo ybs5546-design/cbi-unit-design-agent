@@ -6,8 +6,8 @@ import {hash,reviewerBody,refine,stageCall} from './expert-review.mjs';
 import {curriculumForTurn} from './curriculum-mcp.mjs';
 
 // Persist evidence independently of a later provider failure or an interrupted generation.
-export async function unitEvidence(store,name,rev,unit,question,signal,log){
-  const curriculum=await curriculumForTurn(unit,question,signal,log);
+export async function unitEvidence(store,name,rev,unit,question,signal,log,stable=false){
+  const curriculum=await curriculumForTurn(unit,question,signal,log,stable);
   if(curriculum.scope && curriculum.reason!=='단원 근거 재사용'){
     const updated={...unit,curriculumEvidence:curriculum};
     store.save(name,rev,updated,{kind:'단원 교육과정 근거 저장',detail:{reason:curriculum.reason,codes:curriculum.records.map(s=>s.code)}});
@@ -25,7 +25,7 @@ export async function designTurn(store,name,rev,unit,question,options,input){
   const log=(kind,detail)=>store.event(name,kind,{attempt,revision:rev,...detail});
   try{
     log('교사 질문',{question});
-    const evidence=await unitEvidence(store,name,rev,unit,question,controller.signal,log);
+    const evidence=await unitEvidence(store,name,rev,unit,question,controller.signal,log,options.engine==='v0.10');
     ({unit,rev}=evidence);
     const {curriculum}=evidence;
     log('교육과정 근거 조회',curriculum);
@@ -111,7 +111,7 @@ async function expertTurn(store,name,rev,unit,question,options,input){
       if(options.retry.revision!==rev) throw Error('초안 이후 단원이 변경되었습니다.');
     }else{
       log('교사 질문',{question});
-      const evidence=await unitEvidence(store,name,rev,unit,question,controller.signal,log);
+      const evidence=await unitEvidence(store,name,rev,unit,question,controller.signal,log,options.engine==='v0.10');
       ({rev,unit,curriculum}=evidence);
     }
     const prepared=prepare(unit,question,{...options,curriculum});
@@ -155,17 +155,31 @@ export function designSummary(unit){
   for(const s of unit.teacherSources) lines.push('- '+s.title+' · '+s.kind);
   return lines.join('\n');
 }
-export function exportDesign(store,unit){
+export function exportDesign(store,unit,kind){
   const dir=mkdtempSync(join(store.folder,'review-'));
+  if(kind==='final'){
+    const lines=['# '+unit.title,'','## 교사 확정 단원 설계'];
+    for(const [key,item] of Object.entries(unit.items)){
+      lines.push('','### '+key,item.text,...Object.entries(item.details??{}).map(([k,v])=>'- '+k+' · '+v));
+      if(item.links.length)lines.push('연결 · '+item.links.join(', '));
+    }
+    for(const [prefix,label] of [['L','차시'],['E','평가·전이']])if(!Object.keys(unit.items).some(k=>new RegExp('^'+prefix+'\\d+$').test(k)))lines.push('',label+' · 확정된 항목 없음');
+    lines.push('','## 자료 확인 상태',...unit.teacherSources.map(s=>'- '+s.title+' · '+s.kind),
+      ...(unit.curriculumEvidence?.records??[]).map(s=>'- '+s.code+' · '+s.verificationStatus+' (MCP 기록)'));
+    const path=join(dir,'교사용_최종안.md');writeFileSync(path,lines.join('\n'));return path;
+  }
   const lines=[designSummary(unit)];
   lines.push('','## 대화','');
-  for(const [i,t] of unit.turns.entries()) lines.push('### '+(i+1)+'회','',t.request,'',t.answer,'');
+  for(const [i,t] of unit.turns.entries()){
+    lines.push('### '+(i+1)+'회','',t.request,'',t.answer,'');
+    if(kind && t.trace?.withheld)lines.push('#### 당시 모델 원문 · 확정 효력 없음','',t.trace.modelAnswer,'');
+  }
   writeFileSync(join(dir,'단원설계.md'),lines.join('\n'),'utf8');
-  writeFileSync(join(dir,'검토기록.json'),JSON.stringify({unit,events:store.events(unit.title)},null,2),'utf8');
+  writeFileSync(join(dir,'검토기록.json'),JSON.stringify({unit,events:store.events(unit.title),...(kind?{schemaVersion:'0.10',candidateStates:unit.proposals.map(p=>({id:p.id,rawStatus:p.status,effectiveStatus:proposalStatus(unit,p)}))}:{})},null,2),'utf8');
   return dir;
 }
 // Revalidate a stored turn under its original scope. No call, save or proposal registration.
-export async function viewTurn(unit,number,events){
+export async function viewTurn(unit,number,events,stable=false){
   const turn=unit.turns[number-1];
   if(!turn)throw Error('대화 회차 번호를 확인하세요.');
   if(!turn.trace?.withheld)return turn.answer;
@@ -180,7 +194,7 @@ export async function viewTurn(unit,number,events){
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f]|\b(?:sk-[\w-]{18,}|ghp_[\w]{20,})/.test(result.answer))
     throw Error('인증 정보 또는 제어 문자가 포함되어 열람할 수 없습니다.');
   const c=JSON.parse(request.input).context;
-  const next=await consultPrepared({...blank(c.unit),items:c.confirmed},turn.request,{body:request,intent:c.intent,mode:c.intent.primary,trace:{}},async()=>({result}));
+  const next=await consultPrepared({...blank(c.unit),items:c.confirmed},turn.request,{body:request,intent:c.intent,mode:c.intent.primary,trace:stable?{engine:'v0.10'}:{}},async()=>({result}));
   const t=next.turns[0];
   if(t.trace.withheld || t.trace.internalTermsDetected)throw Error('재검증에서도 본문 보류 · '+JSON.stringify(t.trace.validation));
   return '저장된 본문 무료 재검증 · 기존 후보 재등록 없음\n'+t.answer.slice(0,-('\n\n'+t.trace.receipt).length);

@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs';
+import {areasFor} from './stable-design.mjs';
 import {createHash} from 'node:crypto';
 
 const folder=new URL('./revisions/v0.9/',import.meta.url);
@@ -36,12 +37,29 @@ export function selectAreas(context){
 }
 
 // Only byte-verified runtime entries can cross into the model payload.
-export function withJudgment(body,base=folder){
+export function withJudgment(body,base,version='1.1',stable=false){
   const input=JSON.parse(body.input);
+  if(!['1.1','1.2'].includes(version) || version==='1.2' && !stable)throw Error('지원하지 않는 판단 지식 조건');
+  base??=version==='1.1'?folder:new URL('./revisions/v1.2/',import.meta.url);
   const manifest=JSON.parse(readFileSync(new URL('manifest.json',base),'utf8'));
-  if(manifest.version!=='1.1' || JSON.stringify(manifest.runtime_allowlist)!==JSON.stringify(files))
+  if(manifest.version!==version || JSON.stringify(manifest.runtime_allowlist)!==JSON.stringify(files))
     throw Error('판단 지식 manifest 허용 목록 또는 버전 불일치');
-  const reasons=selectAreas(input.context),areas=Object.keys(reasons).sort();
+  if(version==='1.2'){
+    if(sha(readFileSync(new URL('manifest.json',base)))!=='febaed85ea0d111aac428ca3eabaacffc54b9385c9a7756e2a2390c2a2e27513')throw Error('v1.2 배포 manifest 해시 불일치');
+    const all=[];
+    for(const f of files){
+      const text=readFileSync(new URL(f,base),'utf8');
+      if(sha(text)!==manifest.files[f])throw Error('판단 지식 해시 불일치 · '+f);
+      all.push(...Array.from(text.matchAll(/^### (J\d+)\./gm),m=>m[1]));
+    }
+    const expected=Array.from({length:18},(_,i)=>'J'+String(i+1).padStart(2,'0')).filter(id=>id!=='J09');
+    if(JSON.stringify(all.sort())!==JSON.stringify(expected) || JSON.stringify(manifest.active_ids)!==JSON.stringify(expected))throw Error('판단 ID 누락 또는 중복');
+  }
+  const intent=input.context.intent;
+  const conceptEdit=intent.editKeys.length && intent.editKeys.every(k=>/렌즈|개념|아이디어|일반화|^G\d+$/.test(k));
+  const route=stable?(areasFor(intent.primary)??(conceptEdit?['A','B']:null)):null;
+  const reasons=route?Object.fromEntries(route.map(a=>[a,input.context.intent.primary+' 작업 대상'])):selectAreas(input.context);
+  const areas=Object.keys(reasons).sort();
   const entries=[],ids=[],usedFiles=[];
   for(const file of files.filter((f,i)=>!i || areas.includes(f.split('/')[1][0]))){
     const content=readFileSync(new URL(file,base),'utf8'),hash=sha(content);
@@ -62,7 +80,7 @@ export function withJudgment(body,base=folder){
     entries.push({file,hash:sha(delivered),content:delivered});ids.push(...principles);
     usedFiles.push({file,sourceHash:hash,hash:sha(delivered),ids:principles});
   }
-  const trace={version:'1.1',areas,ids,reasons:areas.length?reasons:{common:'특정 설계 대상 미확인 · 공통 원칙만 적용'},
+  const trace={version,areas,ids,reasons:areas.length?reasons:{common:'특정 설계 대상 미확인 · 공통 원칙만 적용'},
     files:usedFiles,coreBytes:byteLength(input.references.filter(s=>s.file.startsWith('knowledge/'))),
     judgmentBytes:byteLength(entries)};
   input.references.push(...entries);

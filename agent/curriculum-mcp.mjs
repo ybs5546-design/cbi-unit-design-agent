@@ -18,13 +18,13 @@ function keywords(text){
 }
 
 // Search summaries select candidates. Only checked detail records can supply citable codes.
-export async function findEvidence(unit,question,call,band,signal,prior,refresh=false){
+export async function findEvidence(unit,question,call,band,signal,prior,refresh=false,stable=false){
   const scope={subject:unit.meta.subject,gradeBand:band};
   const searches=[];
   const selected=new Set();
   const sourceText=unit.teacherSources.map(s=>s.title+' '+s.text).join('\n');
   const stateCodes=codes(JSON.stringify([unit.items,unit.notes,unit.proposals.filter(p=>p.status==='검토 중')]));
-  const queries=[...codes(question),...codes(sourceText),...stateCodes,unit.title,...keywords(question).slice(0,5),
+  const queries=stable?[...codes(question),unit.title,...codes(sourceText),...stateCodes]:[...codes(question),...codes(sourceText),...stateCodes,unit.title,...keywords(question).slice(0,5),
     ...keywords(unit.title),...unit.teacherSources.flatMap(s=>keywords(s.title)).slice(0,4),
     ...unit.teacherSources.flatMap(s=>keywords(s.text).slice(0,3)).slice(0,6)];
   for(const query of [...new Set(queries)].slice(0,18)){
@@ -43,12 +43,12 @@ export async function findEvidence(unit,question,call,band,signal,prior,refresh=
     for(const hit of result.results) selected.add(hit.code);
   }
   const previous=prior?.records??unit.turns.at(-1)?.trace?.officialSources??[];
-  for(const s of previous){
+  for(const s of stable?[]:previous){
     if(s.provider==='curriculum-kr' && s.subject===scope.subject && s.gradeBand===band) selected.add(s.code);
   }
   const records=new Map((refresh?[]:prior?.records??[]).map(s=>[s.code,s]));
   const requested=[...selected].filter(code=>!records.has(code)).slice(0,10);
-  if(refresh) for(const s of previous) if(!requested.includes(s.code)) requested.push(s.code);
+  if(refresh && !stable) for(const s of previous) if(!requested.includes(s.code)) requested.push(s.code);
   const excluded=[];
   for(const code of requested){
     const s=await call('get_standard',{code});
@@ -75,7 +75,7 @@ export async function findEvidence(unit,question,call,band,signal,prior,refresh=
     note:'교과 영역 목록은 내용체계표 전문이 아니다. 조회된 성취기준 중 이번 설계 판단에 관련된 문장을 근거로 선택하고 교사의 자료·설계 제안과 구별한다. 내용체계표는 해당 교사 제공 자료를 확인하고 근거가 부족하면 필요한 부분을 요청한다.'};
 }
 
-export async function curriculumForTurn(unit,question,signal,log=()=>{}){
+export async function curriculumForTurn(unit,question,signal,log=()=>{},stable=false){
   const band=gradeBand(unit.meta.grade);
   if(!unit.meta.subject || !band) return {records:[],status:'교과·학년군 미지정',note:'/meta 로 교과와 학년군을 지정하면 MCP를 조회할 수 있다.'};
   const saved=unit.curriculumEvidence;
@@ -105,7 +105,7 @@ export async function curriculumForTurn(unit,question,signal,log=()=>{}){
       if(r.isError) throw Error(name+' 조회 실패');
       return JSON.parse(r.content[0].text);
     };
-    const evidence=await findEvidence(unit,question,call,band,signal,prior,refresh);
+    const evidence=await findEvidence(unit,question,call,band,signal,prior,refresh,stable);
     return {...evidence,reason,question,materialHash:fingerprint,server:client.getServerVersion(),packageVersion:require('../package.json').version,at:new Date().toISOString()};
   } catch(error){
     throw Error('로컬 교육과정 MCP 조회 중단 · '+error.message+' · MCP 설치 경로나 CBI_CURRICULUM_MCP_ENTRY를 확인하세요.');
