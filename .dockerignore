@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!agent/
+!agent/**
+!web/
+!web/**
+!cbi-agent-v1/
+!cbi-agent-v1/cbi-agent-v1/
+!cbi-agent-v1/cbi-agent-v1/**

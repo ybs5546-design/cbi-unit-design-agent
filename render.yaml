@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: cbi-design-agent
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: cbi-design-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CBI_ACCESS_CODE
+        sync: false
+      - key: CBI_ALLOW_LIVE
+        value: "false"
+      - key: CBI_DAILY_CALL_LIMIT
+        value: "0"
+      - key: CBI_SESSION_CALL_LIMIT
+        value: "0"
+

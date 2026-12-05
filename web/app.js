@@ -21,6 +21,18 @@ function lock(value){
 async function reload(name){
   if(name!==unit?.name){$('preview').replaceChildren();$('target').dataset.value='';}
   index=await api('index');unit=name && index.units.includes(name)?await api('unit?unit='+encodeURIComponent(name)):null;
+  if(index.cloud){
+    mode='live';
+    let access=$('cloudAccess');
+    if(!access){
+      access=button('실제 에이전트 연결',()=>modal('실제 에이전트 연결',box=>{
+        field(box,'운영자가 안내한 체험 접근 코드','code','',null,'password');
+        box.append(empty('API 키는 서버에서 관리합니다. 코드 입력 후 각 유료 요청을 별도로 승인합니다.'));
+      },async d=>{await api('access',{code:d.code});await reload(unit?.name);},'연결'));
+      access.id='cloudAccess';document.querySelector('header').append(access);
+    }
+    access.textContent=index.paid?'실제 에이전트 연결됨':'실제 에이전트 연결';
+  }
   if(unit)localStorage.setItem('cbi-web-unit',name);render();
 }
 async function action(type,data={},name=unit?.name){
@@ -96,7 +108,7 @@ function render(){
   $('units').replaceChildren(...index.units.map(name=>{const b=button(name,run(async()=>{await reload(name);$('preview').replaceChildren();status('');$('library').classList.remove('open');}));if(name===unit?.name)b.className='active';return b;}));
   if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
   $('current').textContent=unit?.name||'단원 선택';$('meta').textContent=unit?[unit.meta.subject,unit.meta.grade].join(' · '):'개념기반 탐구수업';
-  $('unitbar').replaceChildren(el('small',mode==='live'?'유료 협의 · 판단 v'+version:'무료 모의 협의 · 판단 v'+version));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
+  $('unitbar').replaceChildren(el('small',index.cloud&&!index.paid?'접근 코드 연결 후 실제 협의 가능':mode==='live'?'유료 협의 · 판단 v'+version:'무료 모의 협의 · 판단 v'+version));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
   for(const id of ['sources','standards','timeline','items','notes','target'])$(id).replaceChildren();
   const options=['','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
   for(const k of new Set(options))$('target').add(new Option(k||'전체 범위',k));
@@ -141,7 +153,7 @@ $('request').oninput=()=>{if(unit)sessionStorage.setItem(draftKey(),$('request')
 $('target').onchange=()=>$('target').dataset.value=$('target').value;
 $('settings').onclick=()=>modal('협의 설정',box=>{
   field(box,'설계 판단 지식','version',version,[['1.1','v1.1 · 기본'],['1.2','v1.2 · 보강']]);
-  field(box,'협의 모드','mode',mode,[['mock','무료 모의 응답'],...(index.paid?[['live','실제 API · 유료']]:[])]);
+  field(box,'협의 모드','mode',mode,index.cloud?[['live','실제 에이전트 · 접근 코드 필요']]:[['mock','무료 모의 응답'],...(index.paid?[['live','실제 API · 유료']]:[])]);
   box.append(empty('v0.10 · GPT-6.2 Astra · high · 최대 8,000토큰. 설정은 다음 요청부터 적용됩니다.'));
 },d=>{version=d.version;mode=d.mode;render();},'적용');
 $('note').onclick=()=>modal('판단 근거 메모',box=>field(box,'기억할 이유·수업 여건·쟁점','text','',null,'area'),d=>action('note',d));
@@ -162,6 +174,7 @@ $('add').onclick=()=>modal('수업 자료 추가',box=>{
 const request=()=>({text:$('request').value,target:$('target').value,version});
 $('previewBtn').onclick=run(async()=>{const r=await action('preview',request());const d=el('details');d.open=true;d.append(el('summary','무료 요청 미리보기'),pre(r.preview));$('preview').replaceChildren(d);});
 $('send').onclick=run(async()=>{
+  if(index.cloud&&!index.paid)throw Error('상단의 실제 에이전트 연결에서 체험 접근 코드를 입력해 주세요.');
   if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 모델로 보내 유료 응답을 1회 생성할까요?'))return;
   await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;
 });
@@ -171,3 +184,4 @@ $('download').onclick=()=>modal('설계안 내보내기',box=>{
 $('leftToggle').onclick=()=>{$('plan').classList.remove('open');$('library').classList.toggle('open');};
 $('rightToggle').onclick=()=>{$('library').classList.remove('open');$('plan').classList.toggle('open');};
 reload(localStorage.getItem('cbi-web-unit')).catch(e=>status(e.message));
+
