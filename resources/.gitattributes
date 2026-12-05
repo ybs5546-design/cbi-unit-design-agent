@@ -1,0 +1,2 @@
+# Preserve the reviewed source bytes so manifest hashes remain reproducible.
+**/*.txt -text
