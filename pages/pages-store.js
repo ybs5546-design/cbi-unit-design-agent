@@ -53,6 +53,14 @@
       }
       if(b.action==='meta')u.meta={subject:text(b.subject,100),grade:text(b.grade,100)};
       else if(b.action==='source')u.sources.push({title:text(b.title,200),kind:text(b.kind,100),text:text(b.text)});
+      else if(b.action==='designBasis'){
+        need(['analysis','curriculumCore'].includes(b.section),'기록 종류를 확인하세요.');
+        const sourceRef=b.section==='curriculumCore'?text(b.sourceRef,1000):String(b.sourceRef||'').trim();
+        need(sourceRef.length<=1000,'출처는 1,000자 이내로 입력하세요.');
+        const record={designSection:b.section,title:b.section==='analysis'?'교육과정 분석':'교육과정 핵심 아이디어',text:text(b.text),sourceRef,kind:b.section==='analysis'?'교사 확인 해석':'교사 제공 발췌 · 미대조'};
+        const i=u.sources.findIndex(s=>s.designSection===b.section);
+        if(i<0)u.sources.push(record);else u.sources[i]=record;
+      }
       else if(b.action==='note')u.notes.push({text:text(b.text),at:new Date().toISOString()});
       else if(b.action==='set'){
         need(validKey(b.key),'설계 항목 ID를 확인하세요.');
@@ -80,9 +88,13 @@
         if(/자료|등록|첨부/.test(b.text))answer='**자료 등록 안내**\n\n1. 먼저 왼쪽에서 단원을 만들거나 선택하세요.\n2. ‘등록 자료’ 옆 ＋를 누르세요.\n3. 자료명과 자료 구분을 입력하고 교육과정 본문을 붙여 넣거나 TXT·Markdown 파일을 선택하세요.\n4. ‘자료 등록’을 누른 뒤 왼쪽에서 등록 내용을 확인하세요.\n\nPDF·이미지 판독은 실제 에이전트가 연결된 로컬 서버판에서 지원합니다. 이 공개 체험판은 등록한 자료를 실제 AI로 분석하지 않습니다.';
         if(/교육과정.*분석|분석.*교육과정/.test(b.text))answer='**교육과정 분석 상태 안내**\n\n이 공개 체험판에서는 교육과정 MCP 조회나 AI 교육과정 분석이 실행되지 않았습니다. 자료 등록만으로 분석이 이루어지는 것도 아닙니다.\n\n교육과정에 근거한 공동 설계를 진행하려면 실제 에이전트가 연결된 로컬 서버판에서 자료를 등록하고 교육과정 분석을 요청해야 합니다. 이 페이지에서는 왼쪽 ‘등록 자료’ 옆 ＋로 확인된 교육과정 본문을 보관하고 오른쪽에서 교사가 설계안을 직접 작성할 수 있습니다.';
         if(practice)answer='**후보 처리 연습**\n\n수용·보류·거절을 연습할 고정 예시 후보를 만들었습니다. 이 문장은 교사의 자료나 단원을 분석한 결과가 아닙니다.';
-        u.turns.push({request:b.text,answer,mode:'mock',receipt:'확정 항목 변경 0개 · '+(practice?'연습용 검토 후보 #'+nextId+' · '+key:'새 후보 0개'),at:new Date().toISOString()});
+        u.turns.push({request:b.text,answer,mode:'mock',stage:b.stage,receipt:'확정 항목 변경 0개 · '+(practice?'연습용 검토 후보 #'+nextId+' · '+key:'새 후보 0개'),at:new Date().toISOString()});
       }else if(b.action==='export'){
-        const final='# '+u.name+'\n\n'+Object.entries(u.items).map(([k,v])=>'## '+k+'\n\n'+v.text+(v.details?'\n\n'+Object.entries(v.details).map(([a,c])=>'- '+a+' · '+c).join('\n'):'')).join('\n\n');
+        const basis=['analysis','curriculumCore'].flatMap(section=>{
+          const s=u.sources.find(s=>s.designSection===section);
+          return s?['## '+s.title,s.text,s.kind,...(s.sourceRef?['출처 · '+s.sourceRef]:[])]:[];
+        });
+        const final='# '+u.name+'\n\n'+basis.join('\n\n')+'\n\n'+Object.entries(u.items).map(([k,v])=>'## '+k+'\n\n'+v.text+(v.details?'\n\n'+Object.entries(v.details).map(([a,c])=>'- '+a+' · '+c).join('\n'):'')).join('\n\n');
         return {filename:'단원설계-'+u.name+(b.kind==='audit'?'.json':'.md'),content:b.kind==='audit'?JSON.stringify(snapshot(u),null,2):b.kind==='record'?final+'\n\n## 전체 협의 기록\n\n'+u.turns.map(t=>'교사 요청\n\n'+t.request+'\n\n'+t.answer).join('\n\n'):final};
       }else if(b.action==='evidence')throw Error('교육과정 MCP 조회는 로컬 서버판에서 지원합니다. 공개 체험에서는 확인한 교육과정 본문을 자료로 붙여 넣어 주세요.');
       else if(b.action==='upload'||b.action==='analyze')throw Error('공개 체험에서는 TXT·Markdown 및 본문 붙여넣기를 지원합니다. PDF·이미지 판독은 로컬 서버판을 이용하세요.');

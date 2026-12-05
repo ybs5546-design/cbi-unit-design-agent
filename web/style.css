@@ -3,3 +3,8 @@
 
 header #cloudAccess { font-size: 12px; max-width: 145px; }
 @media(max-width: 650px) { header:has(#cloudAccess) .headinfo { display: none; } header:has(#cloudAccess) { gap: 8px; } header #cloudAccess { margin-left: 0; max-width: 110px; } }
+.stageGuide { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.stageGuide label { margin-right: 2px; }
+.stageGuide select { min-width: 0; max-width: 60%; }
+#items > details > button { margin: 6px 4px 0 0; font-size: 12px; }
+@media (max-width: 650px) { .stageGuide { gap: 5px; } .stageGuide label { width: 100%; } }

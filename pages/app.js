@@ -4,8 +4,37 @@ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.te
 const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b;};
 const pre=text=>el('pre',typeof text==='string'?text:JSON.stringify(text,null,2));
 const empty=text=>el('p',text,'muted');
-let index={},unit=null,working=false,version='1.1',mode='mock',formAction=null;
-const groups=[['개념렌즈','개념렌즈',/렌즈/],['관련 개념','관련개념',/^관련개념$/],['핵심 아이디어','핵심아이디어',/^핵심아이디어$/],['일반화','G',/^G\d+$/],['탐구질문','Q',/^Q\d+$/],['차시별 수업','L',/^L\d+$/],['평가 및 전이','E',/^E\d+$/]];
+let index={},unit=null,working=false,version='1.1',mode='mock',formAction=null,guidedStage=null;
+const groups=[['교육과정 분석','analysis',null],['핵심 아이디어','curriculumCore',null],['단원 핵심 아이디어','핵심아이디어',/^(?:단원)?핵심아이디어$/],['개념렌즈와 관련 개념','concepts',/^(?:개념렌즈|렌즈|관련개념)$/],['일반화','G',/^G\d+$/],['탐구질문','Q',/^Q\d+$/],['평가','E',/^E\d+$/],['차시별 수업','L',/^L\d+$/]];
+const stagePrompts={
+  analysis:'먼저 이 단원의 교육과정을 분석해 줘. 확인된 교육과정과 교사 제공 자료를 근거로 성취기준, 필요한 지식·이해와 과정·기능 및 가치·태도, 교과·영역 핵심 아이디어의 연결을 살펴보고 단원이 어떤 흐름으로 전개되면 좋을지 이유와 함께 제안해 줘. 자료에 없는 내용은 공식 원문처럼 만들지 말고 추가 자료가 필요한 부분을 알려 줘. 설계 문장을 확정하지 말고 협의할 분석안을 제시해 줘.',
+  curriculumCore:'교육과정에 실제로 제시된 교과·영역의 핵심 아이디어를 출처와 함께 확인해 줘. 단원 핵심 아이디어와 구분하고, 원문이 확보되지 않았다면 확인이 필요하다고 알려 줘. 에이전트의 해석을 원문처럼 만들지 말고 이 단원과의 연결은 별도 해석으로 설명해 줘.',
+  핵심아이디어:'앞서 분석한 교육과정과 현재 설계 맥락을 바탕으로 단원 전체에서 도달할 상위 수준의 단원 핵심 아이디어를 공동 설계하고 싶어. 교육과정 핵심 아이디어와 구별해 구체적인 문장과 교육적 이유를 검토 후보로 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
+  concepts:'교육과정 분석과 단원 핵심 아이디어를 바탕으로 학생이 관계를 살펴볼 개념렌즈와 관련 개념을 함께 검토하고 구체적인 검토 후보와 이유를 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
+  G:'현재 교육과정 분석, 단원 핵심 아이디어와 개념렌즈를 바탕으로 일반화를 함께 설계해 줘. 각 문장이 담당할 개념적 이해와 연결을 설명하고, 교사가 선택할 수 있는 구체적인 검토 후보를 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
+  Q:'현재 목표 이해와 일반화에 도달하도록 탐구질문의 흐름을 함께 설계해 줘. 질문 사이의 논리, 다음 질문이 필요한 이유, 학생이 사용할 증거와 사고를 연결해 검토 후보로 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
+  E:'현재 교육과정, 목표 이해와 탐구질문을 바탕으로 평가 및 전이 과제를 함께 설계해 줘. 학생 수행, 평가 증거와 기준, 수업에서 필요한 탐구 경험을 연결하고 확인되지 않은 조건은 표시해 검토 후보로 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
+  L:'현재 교육과정 분석, 목표 이해, 탐구질문과 평가를 연결해 차시별 수업을 구체화해 줘. 탐구 경험, 자료, 학생 사고, 학습 증거와 다음 차시의 연결을 검토 후보로 제안해 줘. 차시 수 등 미확인 조건은 먼저 확인하고 기존 확정안은 자동으로 변경하지 마.'
+};
+function prepareStage(key){
+  if(!unit)return;
+  if($('request').value.trim()&&!confirm('입력 중인 요청을 선택한 항목의 시작 문안으로 바꿀까요?'))return;
+  $('stage').value=key;
+  guidedStage=key;
+  const target={핵심아이디어:'핵심아이디어',G:'일반화',Q:'질문',E:'평가',L:'차시'}[key]||'';
+  $('target').value=target;$('target').dataset.value=target;
+  $('request').value=stagePrompts[key];sessionStorage.setItem(draftKey(),$('request').value);
+  $('plan').classList.remove('open');$('request').focus();
+  status('요청문을 준비했습니다. 자유롭게 수정하고 무료 미리보기로 확인하세요.');
+}
+function basisEditor(section,suggestion=''){
+  const current=unit.sources.find(s=>s.designSection===section);
+  modal(section==='analysis'?'교육과정 분석 기록':'교육과정 핵심 아이디어 원문',box=>{
+    box.append(empty(section==='analysis'?'협의한 분석과 단원 전개 방향을 교사가 확인하여 보관합니다. 교육과정 원문과 구분되는 해석입니다.':'교육과정에 실제 제시된 문장만 입력하세요. 자료는 교사 제공·미대조 상태로 보관합니다.'));
+    field(box,'본문','text',suggestion||current?.text||'',null,'area');
+    field(box,'출처·자료명·쪽수','sourceRef',current?.sourceRef||'');
+  },d=>action('designBasis',{section,...d}),'이 기록으로 저장');
+}
 async function api(path,payload){
   if(window.pagesApi)return window.pagesApi(path,payload);
   const r=await fetch('/api/'+path,payload?{method:'POST',headers:{'Content-Type':'application/json','X-Workspace':'local'},body:JSON.stringify(payload)}:{});
@@ -17,11 +46,24 @@ function lock(value){
   working=value;
   $('request').disabled=value||!unit;
   for(const n of document.querySelectorAll('button,select'))n.disabled=value;
-  if(!value){for(const id of ['send','previewBtn','add','evidence','note','download','target'])$(id).disabled=!unit;}
+  if(!value){for(const id of ['send','previewBtn','add','evidence','note','download','target','stage','prepareStage'])$(id).disabled=!unit;}
 }
 async function reload(name){
-  if(name!==unit?.name){$('preview').replaceChildren();$('target').dataset.value='';}
+  if(name!==unit?.name){$('preview').replaceChildren();$('target').dataset.value='';$('stage').value='analysis';guidedStage=null;}
   index=await api('index');unit=name && index.units.includes(name)?await api('unit?unit='+encodeURIComponent(name)):null;
+  if(index.cloud){
+    document.querySelector('.libraryFoot').textContent='서버 저장소';
+    mode='live';
+    let access=$('cloudAccess');
+    if(!access){
+      access=button('실제 에이전트 연결',()=>modal('실제 에이전트 연결',box=>{
+        field(box,'운영자가 안내한 체험 접근 코드','code','',null,'password');
+        box.append(empty('API 키는 서버에서 관리합니다. 코드 입력 후 각 유료 요청을 별도로 승인합니다.'));
+      },async d=>{await api('access',{code:d.code});await reload(unit?.name);},'연결'));
+      access.id='cloudAccess';document.querySelector('header').append(access);
+    }
+    access.textContent=index.paid?'실제 에이전트 연결됨':'실제 에이전트 연결';
+  }
   if(unit)localStorage.setItem('cbi-web-unit',name);render();
 }
 async function action(type,data={},name=unit?.name){
@@ -97,20 +139,24 @@ function render(){
   $('units').replaceChildren(...index.units.map(name=>{const b=button(name,run(async()=>{await reload(name);$('preview').replaceChildren();status('');$('library').classList.remove('open');}));if(name===unit?.name)b.className='active';return b;}));
   if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
   $('current').textContent=unit?.name||'단원 선택';$('meta').textContent=unit?[unit.meta.subject,unit.meta.grade].join(' · '):'개념기반 탐구수업';
-  $('unitbar').replaceChildren(el('small',mode==='live'?'유료 협의 · 판단 v'+version:'공개 체험 · 무료 모의 협의'));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
+  $('unitbar').replaceChildren(el('small',index.cloud&&!index.paid?'접근 코드 연결 후 실제 협의 가능':mode==='live'?'유료 협의 · 판단 v'+version:'무료 모의 협의 · 판단 v'+version));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
   for(const id of ['sources','standards','timeline','items','notes','target'])$(id).replaceChildren();
   const options=['','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
   for(const k of new Set(options))$('target').add(new Option(k||'전체 범위',k));
   $('target').value=options.includes(prev)?prev:'';
+  const previousStage=$('stage').value;
+  $('stage').replaceChildren(...groups.map(([label,key])=>new Option(label,key)));
+  $('stage').value=previousStage||'analysis';
   $('request').value=unit?sessionStorage.getItem(draftKey())||'':'';
   if(!unit?.turns.length){
     const box=el('div',null,'empty');box.append(el('h2',unit?'첫 협의를 시작하세요':'어떤 단원을 설계할까요?'),
-      el('p',unit?'자료를 등록하거나 검토하고 싶은 설계 요소부터 질문해 주세요.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
-    if(!unit)box.append(button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
+      el('p',unit?'교육과정 자료를 등록하고 교육과정 분석부터 단원의 전개 방향을 함께 살펴보세요. 필요한 항목으로 자유롭게 이동할 수 있습니다.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
+    box.append(unit?button('교육과정 분석 요청 준비',()=>prepareStage('analysis')):button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
   }
   for(const t of unit?.turns||[]){
     const teacher=el('article',null,'turn teacher');teacher.append(el('h3','교사의 요청'),el('p',t.request));
     const reply=el('article',null,'turn');reply.append(el('h3',t.mode==='mock'?'에이전트 협의 의견 · 무료 모의 응답':'에이전트 협의 의견'),markdown(t.answer));
+    if(t.stage==='analysis')reply.append(button('분석 기록에 정리',()=>basisEditor('analysis',t.answer)));
     if(t.receipt)reply.append(el('div','실제 처리 결과\n'+t.receipt,'receipt'));$('timeline').append(teacher,reply);
   }
   for(const p of unit?.proposals||[])$('timeline').append(candidate(p));
@@ -119,7 +165,7 @@ function render(){
     const details=el('details');details.append(el('summary',f.title),el('p',f.filename+' · '+f.pages+'쪽 · '+f.status));
     if(f.analyzedAt)details.append(button('판독 결과',run(async()=>{const r=await api('reading?unit='+encodeURIComponent(unit.name)+'&id='+f.id);modal('첨부 판독 · 미대조',box=>box.append(pre(r.reading)),null);})));
     details.append(button(f.analyzedAt?'유료 재판독':'유료 판독',run(async()=>{
-      if(!index.paid)throw Error('PDF·이미지 판독은 로컬 서버판에서 지원합니다. 공개 체험판에서는 TXT·Markdown을 등록해 주세요.');
+      if(!index.paid)throw Error('유료 허용 모드와 서버 API 키가 필요합니다.');
       if(confirm('이 파일을 외부 API로 보내 유료 판독할까요?'))await action('analyze',{id:f.id,again:!!f.analyzedAt,mode:'live',approved:true,token:crypto.randomUUID()});
     })),button('삭제',run(async()=>{if(confirm('원본과 판독 결과를 삭제할까요?'))await action('remove',{id:f.id});})));$('sources').append(details);
   }
@@ -127,11 +173,26 @@ function render(){
   for(const s of unit?.evidence||[]){const d=el('details');d.append(el('summary',s.code),el('p',s.text),empty('MCP 확인 상태 · '+s.verificationStatus),pre(s.location??s.sourceRefs));$('standards').append(d);}
   if(!$('standards').children.length)$('standards').append(empty(unit?.evidenceStatus||'조회한 근거가 없습니다.'));
   for(const [label,key,rx] of groups){
+    if(!rx){
+      const d=el('details'),record=unit?.sources.find(s=>s.designSection===key);
+      d.dataset.section=key;
+      const sm=el('summary',label);sm.append(el('small',record?'기록됨':'미등록'));d.append(sm);
+      d.append(empty(key==='analysis'?'교육과정과 단원 전개 방향에 대한 분석·해석':'교육과정의 교과·영역 핵심 아이디어 원문 · 단원 핵심 아이디어와 구분'));
+      if(record){d.append(el('p',record.text),empty(record.kind));if(record.sourceRef)d.append(empty('출처 · '+record.sourceRef));}
+      if(unit)d.append(button('이 항목 협의',()=>prepareStage(key)),button(record?'기록 수정':'기록 작성',()=>basisEditor(key)));
+      $('items').append(d);continue;
+    }
     const d=el('details'),sm=el('summary',label),rows=Object.entries(unit?.items||{}).filter(([k])=>rx.test(k));
+    d.dataset.section=key;
     const count=(unit?.proposals||[]).filter(p=>rx.test(p.key)&&['검토 중','보류'].includes(p.status)).length;
     sm.append(el('small',(rows.length?'확정 '+rows.length:'미설계')+(count?' · 후보 '+count:'')));d.append(sm);
     for(const [k,v] of rows){d.append(el('p',k+' · '+v.text));if(v.details)d.append(pre(v.details));if(v.links?.length)d.append(empty('연결 · '+v.links.join(', ')));d.append(button('수정',()=>edit(k)));}
-    if(unit&&(!rows.length||key.length===1))d.append(button('＋ 직접 작성',()=>edit(key)));$('items').append(d);
+    if(unit){
+      d.append(button('이 항목 협의',()=>prepareStage(key)));
+      if(key==='concepts')d.append(button('개념렌즈 작성',()=>edit('개념렌즈')),button('관련 개념 작성',()=>edit('관련개념')));
+      else if(!rows.length||key.length===1)d.append(button('＋ 직접 작성',()=>edit(key)));
+    }
+    $('items').append(d);
   }
   for(const n of unit?.notes||[])$('notes').append(el('p',n.text));
   if(!$('notes').children.length)$('notes').append(empty('저장한 메모가 없습니다.'));
@@ -140,10 +201,12 @@ function render(){
 $('new').onclick=()=>metaForm(true);
 $('request').oninput=()=>{if(unit)sessionStorage.setItem(draftKey(),$('request').value);};
 $('target').onchange=()=>$('target').dataset.value=$('target').value;
+$('prepareStage').onclick=()=>prepareStage($('stage').value);
+$('stage').onchange=()=>{guidedStage=$('stage').value;};
 $('settings').onclick=()=>modal('협의 설정',box=>{
   field(box,'설계 판단 지식','version',version,[['1.1','v1.1 · 기본'],['1.2','v1.2 · 보강']]);
-  field(box,'협의 모드','mode',mode,[['mock','무료 모의 응답'],...(index.paid?[['live','실제 API · 유료']]:[])]);
-  box.append(empty('공개 체험판 · 실제 AI 호출 없이 동작하는 예시입니다. 판단 지식 선택은 실제 모델 응답에 적용되지 않습니다.'));
+  field(box,'협의 모드','mode',mode,index.cloud?[['live','실제 에이전트 · 접근 코드 필요']]:[['mock','무료 모의 응답'],...(index.paid?[['live','실제 API · 유료']]:[])]);
+  box.append(empty('공개 체험판 · 실제 AI 호출 없이 동작하는 예시입니다. 실제 에이전트는 Render 주소에서 이용하세요.'));
 },d=>{version=d.version;mode=d.mode;render();},'적용');
 $('note').onclick=()=>modal('판단 근거 메모',box=>field(box,'기억할 이유·수업 여건·쟁점','text','',null,'area'),d=>action('note',d));
 $('evidence').onclick=run(()=>action('evidence'));
@@ -160,11 +223,12 @@ $('add').onclick=()=>modal('수업 자료 추가',box=>{
   const reader=new FileReader();const data=await new Promise((ok,no)=>{reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=no;reader.readAsDataURL(d.file);});
   return action('upload',{title,filename:d.file.name,data});
 },'자료 등록');
-const request=()=>({text:$('request').value,target:$('target').value,version});
+const request=()=>({text:$('request').value,target:$('target').value,stage:guidedStage,version});
 $('previewBtn').onclick=run(async()=>{const r=await action('preview',request());const d=el('details');d.open=true;d.append(el('summary','무료 요청 미리보기'),pre(r.preview));$('preview').replaceChildren(d);});
 $('send').onclick=run(async()=>{
+  if(index.cloud&&!index.paid)throw Error('상단의 실제 에이전트 연결에서 체험 접근 코드를 입력해 주세요.');
   if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 모델로 보내 유료 응답을 1회 생성할까요?'))return;
-  await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;
+  await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});guidedStage=null;sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;
 });
 $('download').onclick=()=>modal('설계안 내보내기',box=>{
   field(box,'다운로드할 문서','kind','final',[['final','교사용 최종안 · Markdown'],['record','전체 협의 기록 · Markdown'],['audit','기술 감사 자료 · JSON']]);box.append(empty('전체 기록과 감사 자료에는 교사 자료와 사적인 대화가 포함됩니다.'));

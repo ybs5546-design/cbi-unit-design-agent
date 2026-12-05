@@ -54,7 +54,7 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
         const receipt=t.trace?.receipt??'';
         let answer=t.answer;
         if(receipt && answer.endsWith('\n\n'+receipt))answer=answer.slice(0,-receipt.length-2);
-        return {request:t.request,answer:answer.replace(/^모델의 설계 협의 의견 · 결정은 아래 처리 기록에서 확인하세요\.\n\n/,''),receipt,mode:t.trace?.webMode??'기존 기록',at:t.trace?.at};
+        return {request:t.request,answer:answer.replace(/^모델의 설계 협의 의견 · 결정은 아래 처리 기록에서 확인하세요\.\n\n/,''),receipt,mode:t.trace?.webMode??'기존 기록',stage:t.trace?.webStage,at:t.trace?.at};
       })};
   }
   const server=http.createServer(async(req,res)=>{
@@ -94,6 +94,17 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
         if(action==='meta'){unit.meta={subject:string(b.subject,30),grade:string(b.grade,30)};save(unit.meta);}
         else if(action==='note'){const note={at:new Date().toISOString(),text:string(b.text,4000)};(unit.notes??=[]).push(note);save(note);}
         else if(action==='source'){const s={title:string(b.title,150),text:string(b.text,15000),kind:b.kind==='교사 해석'?'교사 해석':'교사 제공 발췌 · 미대조'};unit.teacherSources.push(s);save({title:s.title});}
+        else if(action==='designBasis'){
+          demand(['analysis','curriculumCore'].includes(b.section),'기록 종류를 확인하세요.');
+          const sourceRef=b.section==='curriculumCore'?string(b.sourceRef,1000):String(b.sourceRef||'').trim();
+          demand(sourceRef.length<=1000,'출처는 1,000자 이내로 입력하세요.');
+          const record={designSection:b.section,title:b.section==='analysis'?'교육과정 분석':'교육과정 핵심 아이디어',
+            text:string(b.text,15000),sourceRef,kind:b.section==='analysis'?'교사 확인 해석':'교사 제공 발췌 · 미대조'};
+          const existing=unit.teacherSources.findIndex(s=>s.designSection===b.section);
+          const previous=existing<0?null:unit.teacherSources[existing];
+          if(existing<0)unit.teacherSources.push(record);else unit.teacherSources[existing]=record;
+          save({section:b.section,previous,record});message='교육과정 근거 기록을 저장했습니다. 확정 설계 항목은 변경하지 않았습니다.';
+        }
         else if(action==='upload'){
           const filename=string(b.filename,160),ext=extname(filename).toLowerCase();
           demand(filename===basename(filename) && !/[\\/:*?"<>|\x00-\x1f]/.test(filename) && !/[. ]$/.test(filename) && !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(filename),'파일 이름을 확인하세요.');
@@ -114,7 +125,15 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
           demand(['final','record','audit'].includes(b.kind),'내보내기 종류를 확인하세요.');
           const path=exportDesign(store,unit,b.kind==='final'?'final':'full');
           const filename={final:'교사용_최종안.md',record:'단원설계.md',audit:'검토기록.json'}[b.kind];
-          return safeSend(res,200,{filename,content:readFileSync(b.kind==='final'?path:join(path,filename),'utf8')});
+          let content=readFileSync(b.kind==='final'?path:join(path,filename),'utf8');
+          if(b.kind==='final'){
+            const basis=['analysis','curriculumCore'].flatMap(section=>{
+              const s=unit.teacherSources.find(s=>s.designSection===section);
+              return s?['## '+s.title,s.text,s.kind,...(s.sourceRef?['출처 · '+s.sourceRef]:[])]:[];
+            });
+            if(basis.length)content=content.replace(/^(#[^\n]*\n)/,'$1\n'+basis.join('\n\n')+'\n');
+          }
+          return safeSend(res,200,{filename,content});
         }else if(['preview','talk','analyze','evidence'].includes(action)){
           if(action==='analyze'||action==='talk'){
             demand(b.mode==='mock' && action==='talk' || paid() && b.mode==='live' && b.approved===true,'유료 실행 허용과 명시적 승인이 필요합니다.');
@@ -143,6 +162,7 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
               return b.mode==='mock'?await simulate(p):await callModel(payload,()=>{},{progress,timeoutMs:300000});
             });
             progress('검증 및 저장');const t=next.turns.at(-1);t.trace.webMode=b.mode;
+            if(['analysis','curriculumCore','핵심아이디어','concepts','G','Q','E','L'].includes(b.stage))t.trace.webStage=b.stage;
             demand(!secret(JSON.stringify(t)),'응답에 민감 정보가 있어 저장을 중단했습니다.');
             store.save(unitName,rev,next,{kind:'웹 협의 저장',detail:{mode:b.mode,receipt:t.trace.receipt}});
             message='협의를 저장했습니다.';

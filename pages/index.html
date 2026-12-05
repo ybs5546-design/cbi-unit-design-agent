@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>탐구 설계실 · 교사용 작업 공간</title><link rel="stylesheet" href="./style.css?v=20261205-font2"><script defer src="./pages-store.js?v=20261205-help1"></script><script defer src="./app.js"></script></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>탐구 설계실 · 교사용 작업 공간</title><link rel="stylesheet" href="./style.css?v=20261205-flow1"><script defer src="./pages-store.js?v=20261205-help1"></script><script defer src="./app.js?v=20261205-flow1"></script></head>
 <body><header><div class="brand"><span class="book" aria-hidden="true"></span>탐구 설계실</div><div class="headinfo">교사용 작업 공간 <span> / </span><strong id="current">단원 선택</strong></div><button id="settings">⚙ 설정</button></header>
 <div class="workspace"><aside class="library" id="library"><div class="sect"><h2>나의 단원</h2><button id="new" aria-label="새 단원 만들기">＋</button></div><nav id="units"></nav>
 <div class="sect"><h2>등록 자료</h2><button id="add" aria-label="자료 추가">＋</button></div><div id="sources"></div>
@@ -8,8 +8,8 @@
 <main><div class="mobile"><button id="leftToggle">단원·자료</button><button id="rightToggle">현재 설계안</button></div>
 <p class="pages-notice" role="note">공개 체험판 · 협의 답변은 무료 모의 예시입니다. 작성 내용은 이 브라우저에 저장됩니다. 실제 AI·교육과정 조회·PDF 판독은 로컬 서버판에서 지원합니다.</p><section class="heading"><div class="context"><i></i><span id="meta">개념기반 탐구수업</span></div><h1>단원 설계 협의</h1><div id="unitbar"></div></section>
 <section id="timeline" aria-label="협의 기록"></section>
-<section class="composer"><div id="preview"></div><label for="request">교사의 요청</label><textarea id="request" placeholder="함께 검토할 설계 내용이나 질문을 적어 주세요." rows="3"></textarea><div class="actions"><select id="target" aria-label="협의 범위"></select><button id="previewBtn">무료 미리보기</button><button class="primary" id="send">협의 전송 ↗</button></div><div class="status" id="status" role="status"></div></section></main>
-<aside class="plan" id="plan"><div class="sect"><h2>현재 단원 설계안</h2><span class="badge">교사 확정</span></div><div id="items"></div><div class="sect"><h2>판단 근거 메모</h2><button id="note">＋ 추가</button></div><div id="notes"></div><button class="export" id="download">↓ 설계안 내보내기</button></aside></div>
+<section class="composer"><div class="stageGuide"><label for="stage">협의할 항목</label><select id="stage"></select><button id="prepareStage" type="button">요청문 준비</button></div><div id="preview"></div><label for="request">교사의 요청</label><textarea id="request" placeholder="함께 검토할 설계 내용이나 질문을 적어 주세요." rows="3"></textarea><div class="actions"><select id="target" aria-label="협의 범위"></select><button id="previewBtn">무료 미리보기</button><button class="primary" id="send">협의 전송 ↗</button></div><div class="status" id="status" role="status"></div></section></main>
+<aside class="plan" id="plan"><div class="sect"><h2>현재 단원 설계안</h2><span class="badge">교사 확정</span></div><p class="muted">교육과정 원문·분석 기록과 교사 확정안을 구분하여 보관합니다.</p><div id="items"></div><div class="sect"><h2>판단 근거 메모</h2><button id="note">＋ 추가</button></div><div id="notes"></div><button class="export" id="download">↓ 설계안 내보내기</button></aside></div>
 <dialog id="dialog"><form id="form"><div class="sect"><h2 id="dialogTitle"></h2><button type="button" id="close" aria-label="닫기">×</button></div><div id="controls"></div><div id="formError" role="alert"></div><button class="primary" id="submit">저장</button></form></dialog>
 </body></html>
 

@@ -9,12 +9,13 @@ import {makeServer} from '../web/server.mjs';
 
 test('웹 W01~W10 · 격리 저장소, 무료 협의, 승인과 중복 보호, 내보내기',async()=>{
   const folder=mkdtempSync(join(tmpdir(),'cbi-web-'));let base,server,calls=0,release,entered;
-  const wait=new Promise(r=>entered=r);
+  const wait=new Promise(r=>entered=r);let preparedContext;
   const evidence=async(_store,_name,rev,unit)=>({rev,unit,curriculum:{records:[],status:'모의 교육과정 조회'}});
   async function start(){
     server=makeServer({folder,evidence,simulate:async p=>{
       calls++;
-      const q=JSON.parse(p.body.input).context.request;
+      preparedContext=JSON.parse(p.body.input).context;
+      const q=preparedContext.request;
       if(q.includes('오류'))throw Error('모의 응답 실패');
       if(q.includes('대기')){entered();await new Promise(r=>release=r);}
       return {result:{answer:'**교육적 검토**\n\n학생이 설명할 관계를 살펴봅니다.',proposals:p.intent.reviewOnly?[]:[{key:'G2',text:'새 일반화',links:['G1']}]},actualModel:'mock'};
@@ -43,6 +44,16 @@ test('웹 W01~W10 · 격리 저장소, 무료 협의, 승인과 중복 보호, �
     assert.ok((await doIt('analyze',{id:1,mode:'live',approved:true,token:randomUUID()})).error);
     const pv=await doIt('preview',{text:'평가 기준을 정리해 줘',version:'1.2'});assert.equal(pv.preview.판단지식,'1.2');assert.equal(calls,0);
     await doIt('set',{key:'G1',text:'교사 원문'});await doIt('note',{text:'판단 근거'});
+    await doIt('designBasis',{section:'analysis',text:'교육과정 분석 초안',sourceRef:'교사 자료'});
+    await doIt('designBasis',{section:'analysis',text:'확인한 단원 전개 방향',sourceRef:'교사 자료 2쪽'});
+    assert.ok((await doIt('designBasis',{section:'curriculumCore',text:'원문',sourceRef:''})).error);
+    await doIt('designBasis',{section:'curriculumCore',text:'교사가 제공한 핵심 아이디어 원문',sourceRef:'교육과정 자료 3쪽'});
+    assert.equal((await state()).sources.filter(s=>s.designSection==='analysis').length,1);
+    assert.equal((await state()).items.G1.text,'교사 원문');
+    await talk('교육과정 분석과 단원 흐름의 문제만 진단해 줘',{stage:'analysis'});
+    assert.equal((await state()).turns.at(-1).stage,'analysis');
+    assert.ok(preparedContext.teacherSources.some(s=>s.designSection==='analysis'&&s.text==='확인한 단원 전개 방향'));
+    assert.ok(preparedContext.teacherSources.some(s=>s.designSection==='curriculumCore'&&s.sourceRef==='교육과정 자료 3쪽'));
     await talk('G1 문안 문제만 진단해 줘');assert.equal((await state()).proposals.length,0);
     await talk('G2 대안을 새 검토 후보로 제안해 줘');
     assert.equal((await state()).proposals.length,1);assert.equal((await state()).items.G2,undefined);
@@ -56,7 +67,7 @@ test('웹 W01~W10 · 격리 저장소, 무료 협의, 승인과 중복 보호, �
       assert.ok((await doIt('set',{key:k+'1',text:'구조화 문안',details,links:['G1']})).message);
       assert.ok((await doIt('set',{key:k+'1',text:'누락'})).error);
     }
-    const final=await doIt('export',{kind:'final'});assert.ok(final.content.includes('교사가 확인한 내용'));assert.doesNotMatch(final.content,/평가·전이 · 확정된 항목 없음|판단 근거 메모/);
+    const final=await doIt('export',{kind:'final'});assert.ok(final.content.includes('교사가 확인한 내용'));assert.ok(final.content.includes('확인한 단원 전개 방향'));assert.ok(final.content.includes('교육과정 자료 3쪽'));assert.doesNotMatch(final.content,/평가·전이 · 확정된 항목 없음|판단 근거 메모/);
     const audit=await doIt('export',{kind:'audit'});assert.equal(JSON.parse(audit.content).unit.notes.length,1);
     const id=randomUUID();const pending=talk('G2 대안을 새 검토 후보로 제안해 줘. 대기',{token:id});
     await wait;assert.ok((await talk('중복')).error);assert.ok((await doIt('set',{key:'G1',text:'동시 수정'})).error);
