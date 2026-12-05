@@ -13,18 +13,23 @@ test('Pages 체험 · 단원 격리, 재열기, 명시적 채택, 오래된 후�
  const read=()=>api('unit?unit='+encodeURIComponent('단원 A'));
  const act=async(action,data={})=>api('action',{action,name:'단원 A',rev:(await read()).rev,...data});
  await act('set',{key:'G1',text:'교사 확정 원문',links:[]});
- await act('talk',{text:'G2 대안',target:'G2',mode:'mock',token:'one'});
+ await act('talk',{text:'연습용 후보 만들기',target:'G2',mode:'mock',token:'one'});
  let unit=await read();assert.equal(unit.items.G1.text,'교사 확정 원문');assert.equal(unit.proposals.length,1);
  await act('decision',{id:1,choice:'accept'});
  assert.ok((await read()).items.G2);
- await act('talk',{text:'G2 대안',target:'G2',mode:'mock',token:'two'});
+ await act('talk',{text:'연습용 후보 만들기',target:'G2',mode:'mock',token:'two'});
  await act('set',{key:'G2',text:'교사가 새로 확정',links:[]});
  await assert.rejects(()=>act('decision',{id:2,choice:'accept'}),/과거 후보/);
  assert.equal((await read()).items.G2.text,'교사가 새로 확정');
- api=boot();assert.equal((await read()).turns.length,2);
+ await act('talk',{text:'전기의 이용 단원을 설계하고 싶은데 자료를 어떻게 등록해?',mode:'mock',token:'help'});
+ assert.match((await read()).turns.at(-1).answer,/자료 등록 안내/);assert.equal((await read()).proposals.length,2);
+ await act('talk',{text:'교육과정 분석을 한거야?',mode:'mock',token:'curriculum'});
+ assert.match((await read()).turns.at(-1).answer,/실행되지 않았습니다/);assert.equal((await read()).proposals.length,2);
+ api=boot();assert.equal((await read()).turns.length,4);
  assert.equal(Object.keys((await api('unit?unit='+encodeURIComponent('단원 B'))).items).length,0);
  await assert.rejects(()=>act('talk',{text:'실제 호출',mode:'live',token:'three'}),/모의/);
- assert.equal((await read()).turns.length,2);
+ assert.equal((await read()).turns.length,4);
  const result=await act('export',{kind:'final'});assert.match(result.content,/교사 확정 원문/);
  await assert.rejects(()=>create('단원 A'),/같은 이름/);
 });
+

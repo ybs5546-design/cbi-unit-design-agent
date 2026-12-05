@@ -73,10 +73,14 @@
         usedTokens.add(b.token);
         const nextId=1+Math.max(0,...u.proposals.map(p=>p.id));
         const key=validKey(b.target)?b.target:({일반화:'G1',질문:'Q1'}[b.target]||'G1');
-        const diagnostic=/진단만|문제점만|후보.*(?:만들지|생성하지)/.test(b.text);
+        const practice=b.text.trim()==='연습용 후보 만들기';
         const example='조건의 변화는 구성 요소 사이의 관계에 영향을 미친다.';
-        if(!diagnostic)u.proposals.push({id:nextId,key,text:example,links:[],base:u.items[key]?.text??'',status:'검토 중'});
-        u.turns.push({request:b.text,answer:'**무료 모의 응답**\n\n이 답변은 화면 조작을 연습하기 위한 고정 예시입니다. 실제 교과 분석이나 AI 판단 결과로 사용하지 마세요.\n\n두 사례에서 달라진 조건과 결과를 비교하고 학생이 설명할 관계를 검토해 보세요. 실제 수업에 사용할 문장은 오른쪽 설계안에서 교사가 직접 작성할 수 있습니다.',mode:'mock',receipt:'확정 항목 변경 0개 · '+(diagnostic?'새 후보 0개':'연습용 검토 후보 #'+nextId+' · '+key),at:new Date().toISOString()});
+        if(practice)u.proposals.push({id:nextId,key,text:example,links:[],base:u.items[key]?.text??'',status:'검토 중'});
+        let answer='**공개 체험판 사용 안내**\n\n현재 이 페이지는 실제 AI에 연결되어 있지 않아 단원 분석이나 설계 답변을 생성할 수 없습니다. 요청 내용에 대한 교육적 검토가 필요하면 실제 에이전트가 연결된 로컬 서버판을 사용해야 합니다.\n\n직접 설계안을 작성하려면 오른쪽 항목의 ‘직접 작성’을 사용하세요. 후보 수용·보류·거절 조작을 연습하려면 ‘연습용 후보 만들기’를 입력하세요.';
+        if(/자료|등록|첨부/.test(b.text))answer='**자료 등록 안내**\n\n1. 먼저 왼쪽에서 단원을 만들거나 선택하세요.\n2. ‘등록 자료’ 옆 ＋를 누르세요.\n3. 자료명과 자료 구분을 입력하고 교육과정 본문을 붙여 넣거나 TXT·Markdown 파일을 선택하세요.\n4. ‘자료 등록’을 누른 뒤 왼쪽에서 등록 내용을 확인하세요.\n\nPDF·이미지 판독은 실제 에이전트가 연결된 로컬 서버판에서 지원합니다. 이 공개 체험판은 등록한 자료를 실제 AI로 분석하지 않습니다.';
+        if(/교육과정.*분석|분석.*교육과정/.test(b.text))answer='**교육과정 분석 상태 안내**\n\n이 공개 체험판에서는 교육과정 MCP 조회나 AI 교육과정 분석이 실행되지 않았습니다. 자료 등록만으로 분석이 이루어지는 것도 아닙니다.\n\n교육과정에 근거한 공동 설계를 진행하려면 실제 에이전트가 연결된 로컬 서버판에서 자료를 등록하고 교육과정 분석을 요청해야 합니다. 이 페이지에서는 왼쪽 ‘등록 자료’ 옆 ＋로 확인된 교육과정 본문을 보관하고 오른쪽에서 교사가 설계안을 직접 작성할 수 있습니다.';
+        if(practice)answer='**후보 처리 연습**\n\n수용·보류·거절을 연습할 고정 예시 후보를 만들었습니다. 이 문장은 교사의 자료나 단원을 분석한 결과가 아닙니다.';
+        u.turns.push({request:b.text,answer,mode:'mock',receipt:'확정 항목 변경 0개 · '+(practice?'연습용 검토 후보 #'+nextId+' · '+key:'새 후보 0개'),at:new Date().toISOString()});
       }else if(b.action==='export'){
         const final='# '+u.name+'\n\n'+Object.entries(u.items).map(([k,v])=>'## '+k+'\n\n'+v.text+(v.details?'\n\n'+Object.entries(v.details).map(([a,c])=>'- '+a+' · '+c).join('\n'):'')).join('\n\n');
         return {filename:'단원설계-'+u.name+(b.kind==='audit'?'.json':'.md'),content:b.kind==='audit'?JSON.stringify(snapshot(u),null,2):b.kind==='record'?final+'\n\n## 전체 협의 기록\n\n'+u.turns.map(t=>'교사 요청\n\n'+t.request+'\n\n'+t.answer).join('\n\n'):final};
