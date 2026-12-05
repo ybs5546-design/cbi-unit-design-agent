@@ -33,8 +33,13 @@ export class SupabaseStore {
         headers:{apikey:this.key,Authorization:'Bearer '+this.key,
           'Content-Type':binary?'application/octet-stream':'application/json'},
         ...(body!==undefined?{body:binary?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
-    }catch{throw cloudError();}
-    if(!response.ok)throw cloudError();
+    }catch{console.error('Supabase 요청 실패 · 네트워크 또는 시간 제한');throw cloudError();}
+    if(!response.ok){
+      // Log only the fixed endpoint category and HTTP status, never response data or credentials.
+      const stage=path.startsWith('/rest/v1/rpc/')?'RPC':path.startsWith('/storage/v1/bucket/')?'버킷 확인':path.startsWith('/storage/')?'파일 저장':'상태 조회';
+      console.error('Supabase 연결 진단 · '+stage+' · HTTP '+response.status);
+      throw cloudError();
+    }
     if(download)return Buffer.from(await response.arrayBuffer());
     const text=await response.text();
     try{return text?JSON.parse(text):null;}catch{throw cloudError();}
