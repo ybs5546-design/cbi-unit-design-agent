@@ -25,6 +25,7 @@
 - 위 네 항목은 실제 단원의 다운로드 감사 자료 복제본과 무료 모의 시험으로 확인했다. 128개 회귀시험 통과, 생성 API 호출 0회. [구현 보고서](docs/04_웹앱_및_배포/28_교사_실제사용_결과_및_웹앱_개선.md).
 - 개선 전후 화면: [이전 차시 화면](screenshots/teacher-use-2026-12-06/02-before-clone-lessons.jpg), [숫자 정렬 후](screenshots/teacher-use-2026-12-06/03-after-clone-lessons.jpg), [전체 흐름 및 점검](screenshots/teacher-use-2026-12-06/09-after-wide-flow-confirmed.jpg), [다운로드 전 안내](screenshots/teacher-use-2026-12-06/05-after-clone-export-check.jpg).
 - [실제 최종안 제목 순서 비교](docs/04_웹앱_및_배포/evidence/teacher-use/출력순서_전후비교.md)와 [원문·상태 보존 검증](docs/04_웹앱_및_배포/evidence/teacher-use/verification.json)을 보존했다. 운영 단원은 수정하지 않았다.
+- 실제 공개 배포에서도 [무료 점검 화면](screenshots/teacher-use-2026-12-06/10-after-public-check.jpg)과 [내보내기 전 안내](screenshots/teacher-use-2026-12-06/11-after-public-export.jpg)를 시험용 단원에서 확인했다. 교사의 실제 단원 내용 검증은 다운로드 감사 자료 복제본으로 진행했다.
 
 ## 확인 방법
 
