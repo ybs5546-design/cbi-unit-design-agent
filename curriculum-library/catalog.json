@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "sourceUrl": "https://ncic.re.kr/inv/org/list.do",
+  "policyUrl": "https://ncic.re.kr/mbr/policy.do",
+  "documents": [
+    {"id":"general-2022","subject":"총론","edition":"2022.12","fileId":"10003796","file":"2022.12/originals/[별책1] 초중등학교 교육과정 총론.pdf","downloadedName":"[별책1] 초중등학교 교육과정 총론.pdf","kind":"official_curriculum"},
+    {"id":"elementary-2022","subject":"초등학교 종합","edition":"2022.12","fileId":"10003798","file":"2022.12/originals/[별책2] 초등학교 교육과정.pdf","downloadedName":"[별책2] 초등학교 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"commentary-2022","subject":"총론 해설","edition":"2022.12","fileId":"10003832","file":"2022.12/originals/2022 개정 교육과정 총론 해설_초등학교.pdf","downloadedName":"2022 개정 교육과정 총론 해설_초등학교.pdf","kind":"commentary"},
+    {"id":"korean-2022","subject":"국어","edition":"2022.12","fileId":"10004268","file":"2022.12/originals/[별책5] 국어과 교육과정.pdf","downloadedName":"[별책5] 국어과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"ethics-2022","subject":"도덕","edition":"2022.12","fileId":"10004262","file":"2022.12/originals/[별책6] 도덕과 교육과정.pdf","downloadedName":"[별책6] 도덕과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"social-2022","subject":"사회","edition":"2022.12","fileId":"10003800","file":"2022.12/originals/[별책7] 사회과 교육과정.pdf","downloadedName":"[별책7] 사회과 교육과정 (1).pdf","kind":"official_curriculum"},
+    {"id":"math-2022","subject":"수학","edition":"2022.12","fileId":"10003559","file":"2022.12/originals/[별책8] 수학과 교육과정.pdf","downloadedName":"[별책8] 수학과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"science-2022","subject":"과학","edition":"2022.12","fileId":"10003551","file":"2022.12/originals/[별책9] 과학과 교육과정.pdf","downloadedName":"[별책9] 과학과 교육과정 (2).pdf","kind":"official_curriculum"},
+    {"id":"practical-2022","subject":"실과(기술·가정)/정보","edition":"2022.12","fileId":"10004244","file":"2022.12/originals/[별책10] 실과(기술가정)정보과 교육과정(제2022-33호).pdf","downloadedName":"[별책10] 실과(기술가정)정보과 교육과정(제2022-33호).pdf","kind":"official_curriculum"},
+    {"id":"pe-2022","subject":"체육","edition":"2022.12","fileId":"10003695","file":"2022.12/originals/[별책11] 체육과 교육과정.pdf","downloadedName":"[별책11] 체육과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"music-2022","subject":"음악","edition":"2022.12","fileId":"10003561","file":"2022.12/originals/[별책12] 음악과 교육과정.pdf","downloadedName":"[별책12] 음악과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"art-2022","subject":"미술","edition":"2022.12","fileId":"10003555","file":"2022.12/originals/[별책13] 미술과 교육과정.pdf","downloadedName":"[별책13] 미술과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"english-2022","subject":"영어","edition":"2022.12","fileId":"10003794","file":"2022.12/originals/[별책14] 영어과 교육과정.pdf","downloadedName":"[별책14] 영어과 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"integrated-2022","subject":"바른 생활·슬기로운 생활·즐거운 생활","edition":"2022.12","fileId":"10003571","file":"2022.12/originals/[별책15] 바른 생활, 슬기로운 생활, 즐거운 생활 교육과정.pdf","downloadedName":"[별책15] 바른 생활, 슬기로운 생활, 즐거운 생활 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"creative-2022","subject":"창의적 체험활동","edition":"2022.12","fileId":"10003754","file":"2022.12/originals/[별책40] 창의적 체험활동 교육과정.pdf","downloadedName":"[별책40] 창의적 체험활동 교육과정.pdf","kind":"official_curriculum"},
+    {"id":"korean-language-2017","subject":"한국어","edition":"2022.12","fileId":"10004246","file":"2022.12/originals/[별책41] 한국어 교육과정(제2017-131호).pdf","downloadedName":"[별책41] 한국어 교육과정(제2017-131호).pdf","kind":"official_curriculum","noticeWarning":"NCIC 2022 분류에 있으나 문서 고시는 제2017-131호"},
+    {"id":"general-2026","subject":"총론","edition":"2026.01","fileId":"10004178","file":"2026.01/originals/별책1_총론_2026-1.pdf","downloadedName":"(2022 개정) 초·중등학교 교육과정 [별책1] 총론_ 국가교육위원회 고시 제2026-1호(2026.1.21.).pdf","kind":"official_amendment"},
+    {"id":"elementary-2026","subject":"초등학교 종합","edition":"2026.01","fileId":"10004180","file":"2026.01/originals/별책2_초등학교_2026-1.pdf","downloadedName":"(2022 개정) 초·중등학교 교육과정 [별책2] 초등학교_국가교육위원회 고시 제2026-1호(2026.1.21.).pdf","kind":"official_amendment"},
+    {"id":"integrated-2026","subject":"바른 생활·슬기로운 생활·건강한 생활·즐거운 생활","edition":"2026.01","fileId":"10004214","file":"2026.01/originals/별책15_통합교과_2026.pdf","downloadedName":"(2022 개정) 초·중등학교 교육과정 [별책15] 바른 생활. 슬기로운 생활. 건강한 생활. 즐거운 생활_ 국가교육위원회 고시 제202.pdf","kind":"official_amendment"}
+  ]
+}

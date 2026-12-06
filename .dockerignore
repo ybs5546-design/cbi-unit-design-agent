@@ -6,6 +6,8 @@
 !agent/**
 !web/
 !web/**
+!curriculum-library/
+!curriculum-library/core-ideas.json
 !cbi-agent-v1/
 !cbi-agent-v1/cbi-agent-v1/
 !cbi-agent-v1/cbi-agent-v1/**

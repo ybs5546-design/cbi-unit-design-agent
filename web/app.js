@@ -35,6 +35,43 @@ function basisEditor(section,suggestion=''){
     field(box,'출처·자료명·쪽수','sourceRef',current?.sourceRef||'');
   },d=>action('designBasis',{section,...d}),'이 기록으로 저장');
 }
+async function coreBrowser(){
+  if(working)return;
+  const name=unit.name;
+  let result;
+  lock(true);status('교육과정 원문 조회 중… · 생성 AI 호출 0회');
+  try{result=await api('curriculum-core?unit='+encodeURIComponent(name));}finally{lock(false);}
+  const selected=new Set();let generation=0;
+  modal('교육과정 핵심 아이디어 · 무료 원문 조회',box=>{
+    box.append(empty('공식 원문을 조회합니다. 생성 AI 호출과 비용은 발생하지 않습니다. 영역을 살펴보고 필요한 원문만 선택하세요.'));
+    const subject=field(box,'교과','coreSubject',result.subject,result.subjects.map(s=>[s,s]));
+    if(!result.subject){subject.add(new Option('교과를 선택하세요',''),0);subject.value='';}
+    const edition=field(box,'자료 버전','coreEdition',result.edition,[['2022.12','2022 개정 원문'],['2026.01','2026 부분 개정본 · 적용 시기 확인']]);
+    const list=el('div');box.append(list);
+    function show(){
+      list.replaceChildren(empty(result.note));
+      if(!result.records.length)list.append(empty('이 교과·버전의 대조된 원문이 없습니다. 다른 교과 자료로 대체하지 않습니다.'));
+      for(const r of result.records){
+        const article=el('article',null,'candidate'),label=el('label'),check=el('input');check.type='checkbox';
+        check.onchange=()=>check.checked?selected.add(r.id):selected.delete(r.id);
+        label.append(check,document.createTextNode(' '+r.area));article.append(label,pre(r.text),empty(r.sourceTitle+' · PDF '+r.pdfPage+'쪽'+(r.printedPage?' · 인쇄 '+r.printedPage+'쪽':'')));
+        const link=el('a','NCIC 원문 확인');link.href=r.sourceUrl;link.target='_blank';link.rel='noopener noreferrer';article.append(link);list.append(article);
+      }
+    }
+    const load=run(async()=>{
+      const ticket=++generation;selected.clear();list.replaceChildren(empty('공식 원문 불러오는 중…'));$('submit').disabled=true;
+      try{const next=await api('curriculum-core?unit='+encodeURIComponent(name)+'&subject='+encodeURIComponent(subject.value)+'&edition='+edition.value);
+        if(ticket!==generation)return;result=next;show();
+      }finally{if(ticket===generation)$('submit').disabled=false;}
+    });
+    subject.onchange=load;edition.onchange=load;show();
+  },async()=>{
+    if(!selected.size)throw Error('저장할 원문을 선택하세요.');
+    if(unit.name!==name)throw Error('단원이 변경됐습니다. 다시 조회하세요.');
+    if(unit.sources.some(s=>s.designSection==='curriculumCore')&&!confirm('기존 핵심 아이디어 자료 기록을 선택한 원문으로 바꿀까요? 교사 확정안은 변경하지 않습니다.'))return;
+    await action('adoptCore',{ids:[...selected]});
+  },'선택한 원문을 단원 자료에 저장');
+}
 async function api(path,payload){
   const r=await fetch('/api/'+path,payload?{method:'POST',headers:{'Content-Type':'application/json','X-Workspace':'local'},body:JSON.stringify(payload)}:{});
   const data=await r.json();if(!r.ok)throw Error(data.error||'요청을 마치지 못했습니다.');return data;
@@ -186,7 +223,11 @@ function render(){
       const sm=el('summary',label);sm.append(el('small',record?'기록됨':'미등록'));d.append(sm);
       d.append(empty(key==='analysis'?'교육과정과 단원 전개 방향에 대한 분석·해석':'교육과정의 교과·영역 핵심 아이디어 원문 · 단원 핵심 아이디어와 구분'));
       if(record){d.append(el('p',record.text),empty(record.kind));if(record.sourceRef)d.append(empty('출처 · '+record.sourceRef));}
-      if(unit)d.append(button('이 항목 협의',()=>prepareStage(key)),button(record?'기록 수정':'기록 작성',()=>basisEditor(key)));
+      if(unit){
+        if(key==='curriculumCore')d.append(button('교육과정 원문 조회 · 무료',run(coreBrowser)),button('이 원문으로 협의',()=>prepareStage(key)));
+        else d.append(button('이 항목 협의',()=>prepareStage(key)));
+        d.append(button(record?'기록 수정':'기록 작성',()=>basisEditor(key)));
+      }
       $('items').append(d);continue;
     }
     const d=el('details'),sm=el('summary',label),rows=Object.entries(unit?.items||{}).filter(([k])=>rx.test(k));

@@ -15,6 +15,7 @@ const {prepare,consultPrepared,callModel,confirm,decide,proposalStatus,validKey}
 const {fields,validateDetails}=await import('../agent/stable-design.mjs');
 const {unitEvidence,exportDesign}=await import('../agent/design-review.mjs');
 const {decisionRoute,decisionGuide}=await import('../agent/intent.mjs');
+const {curriculumCore,selectedCore}=await import('../agent/curriculum-core.mjs');
 
 function demand(condition,message){if(!condition)throw Error(message);}
 function string(value,max){demand(typeof value==='string' && value.trim() && value.length<=max,'입력 길이와 필수 항목을 확인하세요.');return value.trim();}
@@ -70,6 +71,7 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
         if(url.pathname==='/api/index')return safeSend(res,200,{units:store.names(),paid:paid(),fields});
         if(url.pathname==='/api/status')return safeSend(res,200,{stage:busy.get(name)??''});
         demand(store.names().includes(name),'단원을 먼저 선택하세요.');
+        if(url.pathname==='/api/curriculum-core')return safeSend(res,200,curriculumCore({subject:url.searchParams.get('subject')??store.load(name).unit.meta.subject,edition:url.searchParams.get('edition')??'2022.12'}));
         if(url.pathname==='/api/unit')return safeSend(res,200,snapshot(name));
         if(url.pathname==='/api/reading')return safeSend(res,200,{reading:files.result(name,Number(url.searchParams.get('id')))});
         throw Error('지원하지 않는 주소입니다.');
@@ -94,6 +96,16 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
         if(action==='meta'){unit.meta={subject:string(b.subject,30),grade:string(b.grade,30)};save(unit.meta);}
         else if(action==='note'){const note={at:new Date().toISOString(),text:string(b.text,4000)};(unit.notes??=[]).push(note);save(note);}
         else if(action==='source'){const s={title:string(b.title,150),text:string(b.text,15000),kind:b.kind==='교사 해석'?'교사 해석':'교사 제공 발췌 · 미대조'};unit.teacherSources.push(s);save({title:s.title});}
+        else if(action==='adoptCore'){
+          const records=selectedCore(b.ids);
+          const record={designSection:'curriculumCore',title:'교육과정 핵심 아이디어',
+            text:records.map(r=>'['+r.subject+' · '+r.area+']\n'+r.text).join('\n\n'),
+            sourceRef:records.map(r=>r.sourceTitle+' · PDF '+r.pdfPage+'쪽'+(r.printedPage?' (인쇄 '+r.printedPage+'쪽)':'')+' · '+r.sourceUrl).join('\n'),
+            kind:'NCIC 공식 원문 발췌 · 공통 자료층 대조',sourceRecords:records.map(r=>({...r}))};
+          const i=unit.teacherSources.findIndex(s=>s.designSection==='curriculumCore'),previous=i<0?null:unit.teacherSources[i];
+          if(i<0)unit.teacherSources.push(record);else unit.teacherSources[i]=record;
+          save({previous,record});message='선택한 공식 원문을 단원 자료에 저장했습니다. AI 호출 0회 · 교사 확정안 변경 0개';
+        }
         else if(action==='designBasis'){
           demand(['analysis','curriculumCore'].includes(b.section),'기록 종류를 확인하세요.');
           const sourceRef=b.section==='curriculumCore'?string(b.sourceRef,1000):String(b.sourceRef||'').trim();

@@ -1,0 +1,9 @@
+{
+  "records": 118,
+  "assetSha256": "f85031571317d40e0da1a579cc909bdaa79b8d3c0301e25c77c21cc1572f7c00",
+  "sourceSha256": {
+    "elementary-2022": "fe053096df68d788d3e81b1098a526d21ad9d2825a0d715d448ba12f5b32ebcd",
+    "elementary-2026": "f943dab812a4b1fdb48af16fd724b5391d0db64bda83ed4e4b3b2a95faf3d4f9"
+  },
+  "modelCalls": 0
+}
