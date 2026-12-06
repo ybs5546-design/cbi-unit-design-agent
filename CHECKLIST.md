@@ -48,6 +48,7 @@
 | 기능 | 흐름과 확인 사항 | 한 버튼에서 연결 표와 점검 목록을 함께 표시했다. | 전체 설계 흐름과 확인할 사항을 분리하고 설계 상태·연결 정보·자료 및 수업 준비로 묶었다. | 수업 준비 안내를 교육적 오류와 혼동하지 않고 검토 목적에 맞게 읽게 했다. |
 
 - 무료 회귀시험 137개 통과, 실제 유료 생성 호출 0회. [38번 보고서](docs/04_웹앱_및_배포/38_협의공간_기록탐색_흐름점검_분리.md), [넓은 협의·입력창](screenshots/workspace-navigation-2026-12-06/04-local-wide-input-final.jpg), [흐름](screenshots/workspace-navigation-2026-12-06/02-local-flow.jpg), [분류된 확인 사항](screenshots/workspace-navigation-2026-12-06/03-local-grouped-issues.jpg). 신규 응답 도착 시 읽기 보존은 모의 상태 시험으로 확인했으며 GUI 추가 생성 시도는 로컬 설정 검증에서 중단되었다.
+- 실제 공개 배포에서 [협의·입력 확대](screenshots/workspace-navigation-2026-12-06/05-public-wide-input.jpg), [흐름](screenshots/workspace-navigation-2026-12-06/06-public-flow.jpg), [세 분류 점검](screenshots/workspace-navigation-2026-12-06/07-public-grouped-issues.jpg)을 읽기 전용으로 확인했다. 대화가 없는 공개 시험용 단원에서는 회차 이동이 비활성화되며, 실제 회차 이동은 로컬 모의 단원으로 확인했다.
 
 ## 확인 방법
 
