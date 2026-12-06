@@ -223,7 +223,24 @@ function candidate(p){
   if(p.details)box.append(pre(p.details));if(p.links.length)box.append(empty('연결 · '+p.links.join(', ')));
   if(['검토 중','보류'].includes(p.status))for(const [v,t] of [['accept','수용·확정'],['hold','보류'],['reject','거절']]){
     box.append(button(t,run(async()=>{if(confirm('#'+p.id+' 후보를 '+t+'할까요?'))await action('decision',{id:p.id,choice:v});})));
-  }return box;
+  }
+  if(/^G[1-9]\d*$/.test(p.key)&&['검토 중','보류'].includes(p.status))box.append(button('수정 후 확정',()=>{
+    modal(p.key+' 수정 후 확정',box=>{box.append(empty('선택한 후보를 미리 채웠습니다. 수정 후 확정하면 해당 일반화가 변경됩니다.'));field(box,'확정 문안','text',p.text,null,'area');},d=>action('confirmEditedGeneralization',{id:p.id,text:d.text}),'이 문안으로 확정');
+  }));return box;
+}
+function importGeneralization(){
+  const answers=unit.turns.flatMap((t,i)=>t.answer.split(/\n\s*\n/).map(text=>({turn:i+1,text:text.trim()})).filter(x=>x.text));
+  if(!answers.length){status('먼저 저장된 협의 답변이 있어야 문장을 가져올 수 있습니다.');return;}
+  const next='G'+(1+Math.max(0,...[...Object.keys(unit.items),...unit.proposals.map(p=>p.key)].filter(k=>/^G\d+$/.test(k)).map(k=>Number(k.slice(1)))));
+  modal('기존 답변에서 일반화 후보 가져오기 · 무료',box=>{
+    box.append(empty('답변 문단을 선택하세요. 원문에서 일반화 문장만 마우스로 선택한 뒤 아래 버튼을 누를 수도 있습니다. 이 단계는 후보 등록이며 확정이 아닙니다.'));
+    const select=field(box,'답변 문단 선택','paragraph','',[['','선택하세요'],...answers.map((a,i)=>[String(i),'협의 '+a.turn+' · '+a.text.slice(0,90)])]);
+    const quote=field(box,'선택한 원문','text','',null,'area');quote.readOnly=true;
+    const turn=field(box,'원본 협의 번호','turn','');turn.readOnly=true;
+    select.onchange=()=>{const a=answers[Number(select.value)];quote.value=select.value===''?'':a.text;turn.value=select.value===''?'':String(a.turn);};
+    box.append(button('원문에서 선택한 문장만 가져오기',()=>{const start=quote.selectionStart,end=quote.selectionEnd;if(end>start)quote.value=quote.value.slice(start,end);}));
+    field(box,'등록할 일반화','key',next,[...new Set([...Object.keys(unit.items).filter(k=>/^G\d+$/.test(k)),...unit.proposals.map(p=>p.key).filter(k=>/^G\d+$/.test(k)),next])].map(k=>[k,k]));
+  },d=>action('importGeneralization',{key:d.key,text:d.text,turn:Number(d.turn)}),'검토 후보로 등록 · 무료');
 }
 function generalizationCandidates(box){
   const active=unit.proposals.filter(p=>/^G[1-9]\d*$/.test(p.key)&&['검토 중','보류'].includes(p.status));
@@ -232,7 +249,7 @@ function generalizationCandidates(box){
     box.append(empty('문장별로 수용·확정, 보류 또는 거절을 선택하세요. 수용·확정은 해당 일반화의 현재 확정안을 변경하므로 확인 후 진행합니다.'));
     for(const p of active)box.append(candidate(p));
   }else{
-    box.append(empty('등록된 일반화 검토 후보가 없습니다. AI 답변 본문에만 있는 문장은 자동으로 후보나 확정안이 되지 않습니다. 문장을 직접 입력해 확정하거나, 협의에서 G1·G2 등의 검토 후보로 제안해 달라고 요청하세요.'));
+    box.append(empty('등록된 일반화 검토 후보가 없습니다. AI 답변 본문에만 있는 문장은 자동으로 후보나 확정안이 되지 않습니다. 아래에서 기존 답변의 문장을 선택해 후보로 가져올 수 있습니다.'));
   }
 }
 function render(){
@@ -300,7 +317,7 @@ function render(){
     sm.append(el('small',(rows.length?'확정 '+rows.length:'미설계')+(count?' · 후보 '+count:'')));d.append(sm);
     for(const [k,v] of rows){d.append(el('p',k+' · '+v.text));if(v.details)d.append(pre(v.details));if(v.links?.length)d.append(empty('연결 · '+v.links.join(', ')));if(key!=='concepts')d.append(button('수정',()=>edit(k)));}
     if(unit){
-      if(key==='G')generalizationCandidates(d);
+      if(key==='G'){generalizationCandidates(d);d.append(button('기존 답변에서 후보 가져오기 · 무료',importGeneralization));}
       if(key==='concepts'){
         for(const [id,label] of [['개념렌즈','개념렌즈'],['관련개념','관련 개념']]){
           const actions=el('div',null,'concept-actions');actions.append(el('h4',label));

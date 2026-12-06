@@ -130,7 +130,18 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
           save({filename});message='파일을 등록했습니다. 판독은 별도로 실행합니다.';
         }else if(action==='remove'){files.remove(unitName,Number(b.id));save({id:b.id});}
         else if(action==='decision'){demand(['accept','reject','hold'].includes(b.choice),'처리 방법을 확인하세요.');decide(unit,b.id,b.choice);save({id:b.id,choice:b.choice});}
-        else if(action==='set'){
+        else if(action==='importGeneralization'){
+          const key=string(b.key,30),text=string(b.text,12000),turn=unit.turns[Number(b.turn)-1];
+          demand(/^G[1-9]\d*$/.test(key)&&Number.isInteger(b.turn)&&turn&&turn.answer.includes(text),'저장된 답변에서 선택한 원문과 일반화 ID를 확인하세요.');
+          demand(!/\bJ\d{2}\b/.test(text),'내부 판단 ID는 설계 문안으로 가져올 수 없습니다.');
+          demand(!unit.proposals.some(p=>p.key===key&&p.text===text&&['검토 중','보류'].includes(proposalStatus(unit,p))),'같은 문장의 활성 후보가 이미 있습니다.');
+          const p={id:unit.proposals.length+1,key,text,links:[],version:unit.items[key]?.version||0,status:'검토 중',sourceTurn:b.turn,origin:'교사가 기존 답변에서 선택',sourceQuote:text};
+          unit.proposals.push(p);save({proposal:p});message='선택한 원문을 검토 후보로 등록했습니다. 확정안은 변경하지 않았습니다.';
+        }else if(action==='confirmEditedGeneralization'){
+          const p=unit.proposals.find(p=>p.id===Number(b.id));
+          demand(p&&/^G[1-9]\d*$/.test(p.key)&&['검토 중','보류'].includes(proposalStatus(unit,p)),'최신 일반화 검토 후보를 확인하세요.');
+          const text=string(b.text,12000);confirm(unit,p.key,text,p.links);p.status='수정하여 채택';save({id:p.id,key:p.key,original:p.text,text});
+        }else if(action==='set'){
           const k=string(b.key,30);demand(validKey(k) && /^(개념렌즈|렌즈|관련개념|핵심아이디어|[GQLE][1-9]\d*)$/.test(k),'설계 항목 ID를 확인하세요.');
           const rich=/^[LE]/.test(k);
           if(rich)demand(validateDetails(k,b.details),'구조화 상세를 모두 입력하세요. 미확인 자료는 미확인으로 표시하세요.');

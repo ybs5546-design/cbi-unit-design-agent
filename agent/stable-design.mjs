@@ -51,7 +51,7 @@ export function stableIntent(unit,request,target){
     const numbered=work.filter(s=>/(정교화|수정|후보|제안)/.test(s)).flatMap(s=>s.match(/Q\d+/g)??[]);
     if(numbered.length)edits=numbered;
   }
-  const explicitProposal=/(?:검토\s*)?후보(?:로)?\s*(?:제안|등록)|구체적인\s*설계안.{0,15}제안/.test(request);
+  const explicitProposal=/(?:검토\s*)?후보(?:로|를|을)?\s*(?:제안|등록)|구체적인\s*설계안.{0,15}제안/.test(request);
   if(!edits.length && explicitProposal){
     const proposed=active.filter(s=>/(?:협의안|설계안|후보|개념적 이해 구조)/.test(s));
     const named=proposed.flatMap(s=>interpret(s).related);
