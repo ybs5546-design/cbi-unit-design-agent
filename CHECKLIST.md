@@ -50,6 +50,15 @@
 - 무료 회귀시험 137개 통과, 실제 유료 생성 호출 0회. [38번 보고서](docs/04_웹앱_및_배포/38_협의공간_기록탐색_흐름점검_분리.md), [넓은 협의·입력창](screenshots/workspace-navigation-2026-12-06/04-local-wide-input-final.jpg), [흐름](screenshots/workspace-navigation-2026-12-06/02-local-flow.jpg), [분류된 확인 사항](screenshots/workspace-navigation-2026-12-06/03-local-grouped-issues.jpg). 신규 응답 도착 시 읽기 보존은 모의 상태 시험으로 확인했으며 GUI 추가 생성 시도는 로컬 설정 검증에서 중단되었다.
 - 실제 공개 배포에서 [협의·입력 확대](screenshots/workspace-navigation-2026-12-06/05-public-wide-input.jpg), [흐름](screenshots/workspace-navigation-2026-12-06/06-public-flow.jpg), [세 분류 점검](screenshots/workspace-navigation-2026-12-06/07-public-grouped-issues.jpg)을 읽기 전용으로 확인했다. 대화가 없는 공개 시험용 단원에서는 회차 이동이 비활성화되며, 실제 회차 이동은 로컬 모의 단원으로 확인했다.
 
+## 2026-12-06 협의 기록 가시성 재개선
+
+| 축 | 항목 | AI가 처음 준 것 | 내가 바꾼 것 | 바꾼 이유 |
+|---|---|---|---|---|
+| 디자인 | 협의 공간 높이 | 입력창 확대와 고정 영역 때문에 시작 안내가 제목만 보이도록 좁아졌다. | 제목·기본 입력을 간결하게 하고 협의 영역 최소 높이를 확보하며 짧은 화면은 전체 페이지 스크롤을 허용했다. | 처음 안내와 답변을 실제로 읽을 수 있는 공간을 보장하기 위해서다. |
+| 기능 | 긴 요청 작성 | 입력창을 키우면 협의 기록이 더 눌렸다. | 별도 작성 창에서 여러 문단을 작성하고 입력창에 적용하거나 취소하도록 했다. 적용만으로 전송하지 않는다. | 긴 글 작성과 답변 읽기의 공간을 분리하고 원치 않는 전송을 막기 위해서다. |
+
+- 무료 회귀시험 140개 통과, 실제 유료 API 호출 0회. 높이 720px에서 협의 289px, 540px에서 230px을 확인했다. [39번 보고서](docs/04_웹앱_및_배포/39_협의기록_가시성_및_별도작성창_개선.md), [시작 화면](screenshots/conversation-height-2026-12-06/05-local-start-confirmed.jpg), [별도 작성 창](screenshots/conversation-height-2026-12-06/06-local-editor-confirmed.jpg).
+
 ## 확인 방법
 
 - 첫 화면 두 제목은 [수정 전](screenshots/pages-live-2026-12-05T02-18-14-714Z/01-desktop-empty.png)과 [수정 후](screenshots/pages-live-2026-12-05T02-25-32-973Z/01-desktop-empty.png)에서 비교할 수 있다.

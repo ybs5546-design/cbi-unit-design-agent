@@ -188,7 +188,7 @@ async function action(type,data={},name=unit?.name){
 }
 function run(fn){return async()=>{try{await fn();}catch(e){status(e.message);}};}
 function modal(title,build,submit,label='저장'){
-  $('dialog').classList.remove('wide');
+  $('dialog').classList.remove('wide','writing');
   $('dialogTitle').textContent=title;$('controls').replaceChildren();$('formError').textContent='';
   build($('controls'));formAction=submit;$('submit').textContent=label;$('submit').hidden=!submit;$('dialog').showModal();
 }
@@ -197,6 +197,22 @@ function field(box,label,id,val='',options=null,type='text'){
   const n=el(options?'select':type==='area'?'textarea':'input');n.id=l.htmlFor;n.name=id;
   if(options)for(const [v,t] of options)n.add(new Option(t,v));else if(type==='area')n.rows=4;else n.type=type;
   if(type!=='file')n.value=val;box.append(n);return n;
+}
+function openRequestEditor(){
+ if(!unit||working)return;
+ const name=unit.name,key='cbi-request-editor:'+name;
+ modal('교사의 요청 넓게 작성',box=>{
+  box.append(empty('여러 문단을 작성한 뒤 입력창에 적용하세요. 적용만으로 AI를 전송하지 않습니다. 닫아도 이 브라우저 탭의 작성 중 문안은 유지됩니다.'));
+  const text=field(box,'작성 중인 요청 · 최대 12,000자','text',sessionStorage.getItem(key)??$('request').value,null,'area');
+  text.maxLength=12000;text.className='request-editor';text.oninput=()=>sessionStorage.setItem(key,text.value);
+  box.append(button('취소 · 원래 입력 유지',()=>$('dialog').close()));
+ },d=>{
+  if(unit?.name!==name)throw Error('단원이 변경되었습니다. 현재 단원을 확인하세요.');
+  if(d.text.length>12000)throw Error('요청은 12,000자 이내로 작성하세요.');
+  $('request').value=d.text;sessionStorage.setItem(draftKey(),d.text);sessionStorage.removeItem(key);
+  status('요청문을 입력창에 적용했습니다. AI 요청은 전송하지 않았습니다.');
+ },'입력창에 적용 · 전송 안 함');
+ $('dialog').classList.add('wide','writing');
 }
 $('close').onclick=()=>$('dialog').close();
 $('form').onsubmit=async e=>{
@@ -345,7 +361,7 @@ function render(){
   $('request').value=unit?sessionStorage.getItem(draftKey())||'':'';
   if(!unit?.turns.length){
     const box=el('div',null,'empty');box.append(el('h2',unit?'이 단원의 설계를 시작해 볼까요?':'어떤 단원을 설계할까요?'),
-      el('p',unit?'교육과정 근거를 확인하고 가지고 계신 자료를 더해 주세요. 자료가 부족하면 확인이 필요한 부분부터 함께 살펴볼 수 있습니다.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
+      el('p',unit?'교육과정 근거를 확인하거나 가지고 계신 자료를 등록해 시작하세요.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
     if(unit){const starts=el('div',null,'start-actions');starts.append(button('① 교육과정 근거 찾기',run(()=>action('evidence'))),button('② 내 자료 등록하기',()=>$('add').click()),button('③ 교육과정 분석 협의 준비',()=>prepareStage('analysis')));box.append(starts,empty('권장 시작 순서입니다. 필요한 설계 항목으로 언제든 이동할 수 있습니다. 자료 조회·등록과 요청 준비는 AI 생성 횟수를 사용하지 않습니다.'));}else box.append(button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
   }
   $('historySelect').replaceChildren(new Option('이전 협의 선택',''),...(unit?.turns||[]).map((t,i)=>new Option((i+1)+'회 · '+t.request.replace(/\s+/g,' ').slice(0,55),String(i+1))));
@@ -458,7 +474,7 @@ $('download').onclick=run(async()=>{const check=await api('design-check?unit='+e
 $('leftToggle').onclick=()=>{if(matchMedia('(max-width:940px)').matches){$('plan').classList.remove('open');$('library').classList.toggle('open');}else panelLayout.left=!panelLayout.left;applyPanels();};
 $('rightToggle').onclick=()=>{if(matchMedia('(max-width:940px)').matches){$('library').classList.remove('open');$('plan').classList.toggle('open');}else panelLayout.right=!panelLayout.right;applyPanels();};
 $('focusView').onclick=()=>{const reset=panelLayout.left&&panelLayout.right;panelLayout.left=panelLayout.right=!reset;$('library').classList.remove('open');$('plan').classList.remove('open');applyPanels();};
-$('expandInput').onclick=()=>{const expanded=document.querySelector('.composer').classList.toggle('expanded');$('expandInput').textContent=expanded?'입력창 줄이기':'입력창 넓게 쓰기';$('expandInput').setAttribute('aria-expanded',String(expanded));$('request').focus();};
+$('expandInput').onclick=openRequestEditor;
 $('latestTurn').onclick=()=>jumpToTurn(unit?.turns.length,true);
 $('historySelect').onchange=()=>{if($('historySelect').value)jumpToTurn(Number($('historySelect').value));};
 reload(localStorage.getItem('cbi-web-unit')).catch(e=>status(e.message));

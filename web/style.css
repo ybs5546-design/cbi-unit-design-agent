@@ -51,3 +51,34 @@ main.has-conversation .heading h1 { font-size:25px; margin:4px 0; }
  .workspace.hide-left>.library,.workspace.hide-right>.plan { display:none; }
 }
 @media(max-width:650px){ .workspaceTools,.historyTools { padding-left:12px; padding-right:12px; } .historyTools select { max-width:55%; } .composer.expanded textarea { min-height:20vh; max-height:30vh; } }
+/* Conversation first: long requests use a separate editor, not extra composer height. */
+.heading,main.has-conversation .heading { padding:9px 5%; display:flex; align-items:center; flex-wrap:wrap; gap:4px 14px; flex-shrink:0; }
+.heading h1,main.has-conversation .heading h1 { font-size:23px; letter-spacing:-1px; margin:0; }
+.heading .context { font-size:11px; }
+.heading #unitbar { margin-left:auto; }
+.workspaceTools,.historyTools { padding-top:5px; padding-bottom:5px; }
+.composer { padding:8px 5%; max-height:none; overflow:visible; }
+.stageGuide { gap:5px; margin-bottom:4px; }
+.stageGuide label { font-size:11px; }
+.stageGuide select { padding:5px; max-width:40%; }
+.composer textarea { resize:none; min-height:52px; max-height:70px; margin:4px 0; }
+.inputHeading button,.stageGuide button { padding:5px 8px; }
+.requestHelp { font-size:11px; margin:3px 0; }
+.requestHelp summary { font-weight:400; }
+#usageHint { margin:3px 0; }
+.status:empty { display:none; }
+#timeline { flex:1 0 230px; min-height:230px; padding:12px 5%; }
+.empty { margin:0; padding:14px; }
+.empty h2 { font-size:20px; }
+.empty p { margin:6px 0; font-size:12px; }
+.start-actions { gap:6px; margin:9px 0; }
+.start-actions button { font-size:12px; padding:7px 9px; }
+dialog.writing { max-height:90dvh; }
+dialog.writing .request-editor { min-height:40dvh; max-height:55dvh; resize:vertical; }
+@media(max-height:760px){
+ .workspace { height:auto; min-height:calc(100dvh - 68px); align-items:start; }
+ .workspace>main { min-height:calc(100dvh - 68px); overflow:visible; }
+ #timeline { flex:1 0 230px; max-height:45dvh; }
+ .workspace>.library,.workspace>.plan { max-height:calc(100dvh - 68px); position:sticky; top:0; }
+}
+@media(max-width:940px){ .workspace>.library.open,.workspace>.plan.open { position:fixed; top:68px; bottom:0; max-height:calc(100dvh - 68px); } }
