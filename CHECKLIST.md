@@ -37,6 +37,7 @@
 | 기능 | 요청 횟수와 진행 | 유료 협의 표시와 서버 단계 안내가 있었다. | 일반 화면은 실제 AI 요청으로 표현하고 서버 잔여 횟수·단계·경과 초를 표시하며 비용은 운영 안내에 설명했다. | 이용자 결제로 오해하지 않으면서 한도와 대기 상태를 알 수 있게 했다. |
 
 - 무료 회귀시험 133개 통과, 실제 생성 API 호출 0회. [37번 구현 보고서](docs/04_웹앱_및_배포/37_교사_시작안내_후보결정_AI요청_사용성개선.md), [모의 단원 화면](screenshots/teacher-controls-2026-12-06/01-local-start-scope-candidates.jpg), [운영 안내](screenshots/teacher-controls-2026-12-06/02-local-operator-help.jpg).
+- [실제 공개 배포 화면](screenshots/teacher-controls-2026-12-06/03-public-start-scope.jpg)에서 시작 안내·항목별 범위·버튼을 확인했다. 요청 횟수 소진과 진행 시간은 모의 시험으로 검증했으며 실제 유료 요청은 실행하지 않았다.
 
 ## 확인 방법
 
