@@ -58,6 +58,7 @@
 | 기능 | 긴 요청 작성 | 입력창을 키우면 협의 기록이 더 눌렸다. | 별도 작성 창에서 여러 문단을 작성하고 입력창에 적용하거나 취소하도록 했다. 적용만으로 전송하지 않는다. | 긴 글 작성과 답변 읽기의 공간을 분리하고 원치 않는 전송을 막기 위해서다. |
 
 - 무료 회귀시험 140개 통과, 실제 유료 API 호출 0회. 높이 720px에서 협의 289px, 540px에서 230px을 확인했다. [39번 보고서](docs/04_웹앱_및_배포/39_협의기록_가시성_및_별도작성창_개선.md), [시작 화면](screenshots/conversation-height-2026-12-06/05-local-start-confirmed.jpg), [별도 작성 창](screenshots/conversation-height-2026-12-06/06-local-editor-confirmed.jpg).
+- 실제 공개 배포에서도 높이 678px에서 협의 기록 230px과 [새 시작 화면](screenshots/conversation-height-2026-12-06/07-public-start.jpg), [별도 작성 창](screenshots/conversation-height-2026-12-06/08-public-writing-dialog.jpg)을 확인했다. 기존 시험용 단원에서 열기·취소만 수행했다.
 
 ## 확인 방법
 
