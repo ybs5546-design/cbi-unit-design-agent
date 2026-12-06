@@ -225,6 +225,16 @@ function candidate(p){
     box.append(button(t,run(async()=>{if(confirm('#'+p.id+' 후보를 '+t+'할까요?'))await action('decision',{id:p.id,choice:v});})));
   }return box;
 }
+function generalizationCandidates(box){
+  const active=unit.proposals.filter(p=>/^G[1-9]\d*$/.test(p.key)&&['검토 중','보류'].includes(p.status));
+  box.append(el('h4','일반화 검토 후보'));
+  if(active.length){
+    box.append(empty('문장별로 수용·확정, 보류 또는 거절을 선택하세요. 수용·확정은 해당 일반화의 현재 확정안을 변경하므로 확인 후 진행합니다.'));
+    for(const p of active)box.append(candidate(p));
+  }else{
+    box.append(empty('등록된 일반화 검토 후보가 없습니다. AI 답변 본문에만 있는 문장은 자동으로 후보나 확정안이 되지 않습니다. 문장을 직접 입력해 확정하거나, 협의에서 G1·G2 등의 검토 후보로 제안해 달라고 요청하세요.'));
+  }
+}
 function render(){
   $('units').replaceChildren(...index.units.map(name=>{const b=button(name,run(async()=>{await reload(name);$('preview').replaceChildren();status('');$('library').classList.remove('open');}));if(name===unit?.name)b.className='active';return b;}));
   if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
@@ -290,6 +300,7 @@ function render(){
     sm.append(el('small',(rows.length?'확정 '+rows.length:'미설계')+(count?' · 후보 '+count:'')));d.append(sm);
     for(const [k,v] of rows){d.append(el('p',k+' · '+v.text));if(v.details)d.append(pre(v.details));if(v.links?.length)d.append(empty('연결 · '+v.links.join(', ')));if(key!=='concepts')d.append(button('수정',()=>edit(k)));}
     if(unit){
+      if(key==='G')generalizationCandidates(d);
       if(key==='concepts'){
         for(const [id,label] of [['개념렌즈','개념렌즈'],['관련개념','관련 개념']]){
           const actions=el('div',null,'concept-actions');actions.append(el('h4',label));
@@ -299,7 +310,7 @@ function render(){
         }
       }else{
         d.append(button('이 항목 협의',()=>prepareStage(key)));
-        if(!rows.length||key.length===1)d.append(button('＋ 직접 작성',()=>edit(key)));
+        if(!rows.length||key.length===1)d.append(button(key==='G'?'＋ 일반화 직접 작성·확정':'＋ 직접 작성',()=>edit(key)));
       }
     }
     $('items').append(d);
