@@ -38,7 +38,7 @@ function prepareConcept(key){
   $('request').value=conceptRequests[key];sessionStorage.setItem(draftKey(),$('request').value);
   status((key==='개념렌즈'?'개념렌즈':'관련 개념')+' 제안 요청을 준비했습니다. 내용을 확인하고 협의 전송을 누르세요. 아직 AI를 호출하지 않았습니다.');
 }
-function confirmConcept(key){
+function confirmConcept(key,suggestion=''){
   const label=key==='개념렌즈'?'개념렌즈':'관련 개념',same=k=>(k==='렌즈'?'개념렌즈':k)===key;
   const existing=Object.entries(unit.items).find(([k])=>same(k))?.[1];
   const candidates=unit.proposals.filter(p=>same(p.key)&&['검토 중','보류'].includes(p.status));
@@ -46,7 +46,7 @@ function confirmConcept(key){
     box.append(empty('교사가 확인한 문안만 확정합니다. 검토 후보를 고르거나 직접 입력·수정하세요. 이 저장은 AI를 호출하지 않습니다.'));
     const choice=field(box,'확정할 문안 선택','choice','manual',[
       ['manual',existing?'현재 확정안에서 직접 수정':'직접 입력'],...candidates.map(p=>[String(p.id),'검토 후보 #'+p.id+' · '+p.status])]);
-    const text=field(box,'확정 문안','text',existing?.text||'',null,'area');
+    const text=field(box,'확정 문안','text',suggestion||existing?.text||'',null,'area');
     choice.onchange=()=>{const p=candidates.find(p=>String(p.id)===choice.value);text.value=p?p.text:existing?.text||'';};
   },async d=>{
     if(!d.text.trim())throw Error('확정할 문안을 입력하거나 검토 후보를 선택하세요.');
@@ -54,6 +54,32 @@ function confirmConcept(key){
     if(p&&d.text.trim()===p.text)await action('decision',{id:p.id,choice:'accept'});
     else await action('set',{key,text:d.text,links:p?.links||existing?.links||[]});
   },label+' 확정');
+}
+async function relatedBrowser(){
+  if(working||!unit)return;
+  const name=unit.name;let result;
+  lock(true);status('저장 자료에서 관련 개념 후보 추출 중 · 생성 AI 호출 0회');
+  try{result=await api('related-concepts?unit='+encodeURIComponent(name));}catch(e){status(e.message);return;}finally{lock(false);}
+  if(unit.name!==name)return;
+  modal('관련 개념 후보 추출 · 무료',box=>{
+    box.append(empty(result.note));
+    if(result.truncated)box.append(empty('처리량 또는 후보 수 제한으로 일부 내용이 생략되었습니다.'));
+    if(!result.candidates.length)box.append(empty('후보를 찾지 못했습니다. 교육과정 원문이나 TXT·Markdown 자료를 먼저 등록하세요. PDF·이미지는 기존 판독 결과가 있어야 활용됩니다.'));
+    const text=field(box,'교사가 검토·편집할 목록','conceptDraft',unit.items.관련개념?.text||'',null,'area');
+    const selected=new Set(text.value.split(/[,，\n]/).map(t=>t.trim()).filter(Boolean));
+    for(const c of result.candidates){
+      const row=el('details'),summary=el('summary'),check=el('input');check.type='checkbox';check.checked=selected.has(c.term);
+      check.onchange=()=>{const values=new Set(text.value.split(/[,，\n]/).map(t=>t.trim()).filter(Boolean));if(check.checked)values.add(c.term);else values.delete(c.term);text.value=[...values].join(', ');};
+      summary.append(check,document.createTextNode(' '+c.term+' · 근거 보기'));row.append(summary);
+      for(const e of c.evidence)row.append(empty([e.title,e.location,e.provenance].filter(Boolean).join(' · ')),pre(e.quote));box.append(row);
+    }
+    box.append(button('이 목록으로 확정 창 열기 · 무료',()=>{
+      if(!text.value.trim()){status('개념을 선택하거나 목록을 직접 입력하세요.');return;}
+      $('dialog').close();confirmConcept('관련개념',text.value.trim());
+    }));
+  },null);
+  // This browser is read-only; the teacher uses the separate explicit confirmation window.
+  status('후보 추출 완료 · 생성 AI 호출 0회 · 확정안 변경 0개');
 }
 function basisEditor(section,suggestion=''){
   const current=unit.sources.find(s=>s.designSection===section);
@@ -266,7 +292,10 @@ function render(){
     if(unit){
       if(key==='concepts'){
         for(const [id,label] of [['개념렌즈','개념렌즈'],['관련개념','관련 개념']]){
-          const actions=el('div',null,'concept-actions');actions.append(el('h4',label),button(label+' 작성',()=>prepareConcept(id)),button(label+' 확정',()=>confirmConcept(id)));d.append(actions);
+          const actions=el('div',null,'concept-actions');actions.append(el('h4',label));
+          if(id==='관련개념')actions.append(button('관련 개념 후보 추출 · 무료',relatedBrowser),button('개념 간 관계 검토 · 유료',()=>prepareConcept(id)));
+          else actions.append(button(label+' 작성',()=>prepareConcept(id)));
+          actions.append(button(label+' 확정 · 무료',()=>confirmConcept(id)));d.append(actions);
         }
       }else{
         d.append(button('이 항목 협의',()=>prepareStage(key)));

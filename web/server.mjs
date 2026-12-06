@@ -16,6 +16,7 @@ const {fields,validateDetails}=await import('../agent/stable-design.mjs');
 const {unitEvidence,exportDesign}=await import('../agent/design-review.mjs');
 const {decisionRoute,decisionGuide}=await import('../agent/intent.mjs');
 const {curriculumCore,selectedCore}=await import('../agent/curriculum-core.mjs');
+const {relatedConcepts}=await import('../agent/related-concepts.mjs');
 
 function demand(condition,message){if(!condition)throw Error(message);}
 function string(value,max){demand(typeof value==='string' && value.trim() && value.length<=max,'입력 길이와 필수 항목을 확인하세요.');return value.trim();}
@@ -73,6 +74,8 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
         demand(store.names().includes(name),'단원을 먼저 선택하세요.');
         if(url.pathname==='/api/curriculum-core')return safeSend(res,200,curriculumCore({subject:url.searchParams.get('subject')??store.load(name).unit.meta.subject,edition:url.searchParams.get('edition')??'2022.12'}));
         if(url.pathname==='/api/unit')return safeSend(res,200,snapshot(name));
+        if(url.pathname==='/api/related-concepts')return safeSend(res,200,relatedConcepts(store.load(name).unit,
+          files.list(name).filter(f=>f.analyzedAt).map(f=>({...f,analysis:files.result(name,f.id)}))));
         if(url.pathname==='/api/reading')return safeSend(res,200,{reading:files.result(name,Number(url.searchParams.get('id')))});
         throw Error('지원하지 않는 주소입니다.');
       }
