@@ -17,8 +17,8 @@ const stagePrompts={
   L:'현재 교육과정 분석, 목표 이해, 탐구질문과 평가를 연결해 차시별 수업을 구체화해 줘. 탐구 경험, 자료, 학생 사고, 학습 증거와 다음 차시의 연결을 검토 후보로 제안해 줘. 차시 수 등 미확인 조건은 먼저 확인하고 기존 확정안은 자동으로 변경하지 마.'
 };
 function prepareStage(key){
-  if(!unit)return;
-  if($('request').value.trim()&&!confirm('입력 중인 요청을 선택한 항목의 시작 문안으로 바꿀까요?'))return;
+  if(!unit)return false;
+  if($('request').value.trim()&&!confirm('입력 중인 요청을 선택한 항목의 시작 문안으로 바꿀까요?'))return false;
   $('stage').value=key;
   guidedStage=key;
   const target={핵심아이디어:'핵심아이디어',G:'일반화',Q:'질문',E:'평가',L:'차시'}[key]||'';
@@ -26,6 +26,34 @@ function prepareStage(key){
   $('request').value=stagePrompts[key];sessionStorage.setItem(draftKey(),$('request').value);
   $('plan').classList.remove('open');$('request').focus();
   status('요청문을 준비했습니다. 자유롭게 수정하고 무료 미리보기로 확인하세요.');
+  return true;
+}
+const conceptRequests={
+  개념렌즈:'현재 교육과정 분석과 단원 핵심 아이디어를 바탕으로 개념렌즈를 구체적인 검토 후보로 제안해 줘. 학생들이 어떤 관계에 주목하게 되는지, 이 단원에 적합한 교육적 이유를 설명해 줘. 확정은 교사의 별도 승인 이후에 진행할게.',
+  관련개념:'현재 교육과정 분석, 단원 핵심 아이디어와 개념렌즈를 바탕으로 관련 개념을 구체적인 검토 후보로 제안해 줘. 개념을 나열하는 데 그치지 말고 단원에서 각 개념이 담당하는 역할과 개념 사이의 관계를 설명해 줘. 확정은 교사의 별도 승인 이후에 진행할게.'
+};
+function prepareConcept(key){
+  if(!prepareStage('concepts'))return;
+  $('target').value=key;$('target').dataset.value=key;
+  $('request').value=conceptRequests[key];sessionStorage.setItem(draftKey(),$('request').value);
+  status((key==='개념렌즈'?'개념렌즈':'관련 개념')+' 제안 요청을 준비했습니다. 내용을 확인하고 협의 전송을 누르세요. 아직 AI를 호출하지 않았습니다.');
+}
+function confirmConcept(key){
+  const label=key==='개념렌즈'?'개념렌즈':'관련 개념',same=k=>(k==='렌즈'?'개념렌즈':k)===key;
+  const existing=Object.entries(unit.items).find(([k])=>same(k))?.[1];
+  const candidates=unit.proposals.filter(p=>same(p.key)&&['검토 중','보류'].includes(p.status));
+  modal(label+' 확정',box=>{
+    box.append(empty('교사가 확인한 문안만 확정합니다. 검토 후보를 고르거나 직접 입력·수정하세요. 이 저장은 AI를 호출하지 않습니다.'));
+    const choice=field(box,'확정할 문안 선택','choice','manual',[
+      ['manual',existing?'현재 확정안에서 직접 수정':'직접 입력'],...candidates.map(p=>[String(p.id),'검토 후보 #'+p.id+' · '+p.status])]);
+    const text=field(box,'확정 문안','text',existing?.text||'',null,'area');
+    choice.onchange=()=>{const p=candidates.find(p=>String(p.id)===choice.value);text.value=p?p.text:existing?.text||'';};
+  },async d=>{
+    if(!d.text.trim())throw Error('확정할 문안을 입력하거나 검토 후보를 선택하세요.');
+    const p=candidates.find(p=>String(p.id)===d.choice);
+    if(p&&d.text.trim()===p.text)await action('decision',{id:p.id,choice:'accept'});
+    else await action('set',{key,text:d.text,links:p?.links||existing?.links||[]});
+  },label+' 확정');
 }
 function basisEditor(section,suggestion=''){
   const current=unit.sources.find(s=>s.designSection===section);
@@ -185,7 +213,7 @@ function render(){
     }
   }
   for(const id of ['sources','standards','timeline','items','notes','target'])$(id).replaceChildren();
-  const options=['','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
+  const options=['','개념렌즈','관련개념','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
   for(const k of new Set(options))$('target').add(new Option(k||'전체 범위',k));
   $('target').value=options.includes(prev)?prev:'';
   const previousStage=$('stage').value;
@@ -234,11 +262,16 @@ function render(){
     d.dataset.section=key;
     const count=(unit?.proposals||[]).filter(p=>rx.test(p.key)&&['검토 중','보류'].includes(p.status)).length;
     sm.append(el('small',(rows.length?'확정 '+rows.length:'미설계')+(count?' · 후보 '+count:'')));d.append(sm);
-    for(const [k,v] of rows){d.append(el('p',k+' · '+v.text));if(v.details)d.append(pre(v.details));if(v.links?.length)d.append(empty('연결 · '+v.links.join(', ')));d.append(button('수정',()=>edit(k)));}
+    for(const [k,v] of rows){d.append(el('p',k+' · '+v.text));if(v.details)d.append(pre(v.details));if(v.links?.length)d.append(empty('연결 · '+v.links.join(', ')));if(key!=='concepts')d.append(button('수정',()=>edit(k)));}
     if(unit){
-      d.append(button('이 항목 협의',()=>prepareStage(key)));
-      if(key==='concepts')d.append(button('개념렌즈 작성',()=>edit('개념렌즈')),button('관련 개념 작성',()=>edit('관련개념')));
-      else if(!rows.length||key.length===1)d.append(button('＋ 직접 작성',()=>edit(key)));
+      if(key==='concepts'){
+        for(const [id,label] of [['개념렌즈','개념렌즈'],['관련개념','관련 개념']]){
+          const actions=el('div',null,'concept-actions');actions.append(el('h4',label),button(label+' 작성',()=>prepareConcept(id)),button(label+' 확정',()=>confirmConcept(id)));d.append(actions);
+        }
+      }else{
+        d.append(button('이 항목 협의',()=>prepareStage(key)));
+        if(!rows.length||key.length===1)d.append(button('＋ 직접 작성',()=>edit(key)));
+      }
     }
     $('items').append(d);
   }

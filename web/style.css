@@ -12,3 +12,6 @@ header #cloudAccess { font-size: 12px; max-width: 145px; }
 #storageNotice[hidden] { display: none; }
 #storageNotice p { margin: 0; }
 #storageNotice button { margin-top: 5px; }
+.concept-actions { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.concept-actions h4 { margin: 0 0 6px; font-size: 14px; }
+.concept-actions button { margin: 0 4px 4px 0; font-size: 12px; }
