@@ -23,3 +23,11 @@ dialog.wide { width: min(1100px, 96vw); max-width: 96vw; }
 .flow-table th:nth-child(3), .flow-table th:nth-child(4) { width: 12%; }
 .flow-table th, .flow-table td { border: 1px solid var(--line); padding: 8px; vertical-align: top; overflow-wrap: anywhere; }
 #controls:has(.flow-table) { overflow-x: auto; }
+.start-actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
+.state-badge { display:inline-block; border:1px solid var(--line); border-radius:6px; padding:3px 6px; font-size:12px; }
+.state-badge.confirmed { background:#e0eddc; color:#234b33; }
+.state-badge.pending { background:#fff1ce; color:#654700; }
+.state-badge.held { background:#f2ece0; color:#65533a; border-style:dashed; }
+.state-badge.neutral { background:#f0f1ed; color:#5e655f; }
+#scopeHint,#usageHint { font-size:12px; line-height:1.5; margin:7px 0; }
+.scopeLabel { font-size:12px; }

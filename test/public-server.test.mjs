@@ -57,15 +57,19 @@ test('공개 서버 · 실제 호출 전 권한·동시성·중복·일일 상�
  try{
   const a=await api('/api/index');
   assert.equal(a.data.paid,false);
+  assert.equal(a.data.aiUsage,undefined);
   const request={action:'talk',mode:'live',approved:true,token:randomUUID(),name:'단원'};
   assert.equal((await api('/api/action',request,a.cookie)).status,403);assert.equal(calls,0);
   assert.equal((await api('/api/access',{code:'wrong'},a.cookie)).status,403);
   assert.equal((await api('/api/access',{code},a.cookie)).status,200);
   assert.equal((await api('/api/index',null,a.cookie)).data.paid,true);
+  const quota=(await api('/api/index',null,a.cookie)).data.aiUsage;
+  assert.equal(quota.remaining,2);assert.equal(quota.sessionUsed,0);assert.match(quota.resetAt,/T00:00:00.000Z$/);
   assert.equal((await api('/api/action',request,a.cookie)).status,400);assert.equal(calls,1);
   assert.equal((await api('/api/action',request,a.cookie)).status,429);
   assert.equal((await api('/api/action',{...request,token:randomUUID()},a.cookie)).status,400);assert.equal(calls,2);
   assert.equal((await api('/api/action',{...request,token:randomUUID()},a.cookie)).status,429);assert.equal(calls,2);
+  const end=(await api('/api/index',null,a.cookie)).data.aiUsage;assert.equal(end.sessionUsed,2);assert.equal(end.remaining,0);
  }finally{await new Promise(r=>server.close(r));}
 });
 

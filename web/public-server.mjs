@@ -127,6 +127,12 @@ export function makePublicServer({
    if(url.pathname==='/api/index'&&result.status===200){
     const data=JSON.parse(result.body);data.paid=Boolean(data.paid&&session.authorized);
     data.cloud=true;data.authorized=Boolean(session.authorized);
+    if(session.authorized){
+     const day=new Date().toISOString().slice(0,10);
+     const used=db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE day=? AND session=?').get(day,id).n;
+     const total=db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE day=?').get(day).n;
+     data.aiUsage={day,sessionUsed:used,sessionLimit,remaining:Math.max(0,Math.min(sessionLimit-used,dailyLimit-total)),resetAt:new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString(),note:'서버 요청 시작 기록 기준 · 실패 포함 · 전체 운영 한도와 브라우저별 한도 중 적은 잔여 횟수'};
+    }
     return json(res,200,data);
    }
    res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8'});res.end(result.body);

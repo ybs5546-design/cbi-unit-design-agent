@@ -13,6 +13,7 @@ function screen(agree=true){
  const actions=[],session=new Map(),unit={name:'시험',turns:[],items:{G1:{text:'보호할 일반화'},렌즈:{text:'기존 렌즈',links:[]}},proposals:[{id:7,key:'렌즈',text:'검토할 렌즈',links:['G1'],status:'검토 중'},{id:8,key:'관련개념',text:'검토할 개념',links:[],status:'보류'}]};
  const sandbox={unit,$:id=>elements[id],confirm:()=>agree,sessionStorage:{setItem:(k,v)=>session.set(k,v)},draftKey:()=>unit.name,status(){},action:async(type,data)=>actions.push({type,data}),modal:(title,build,submit,label)=>{sandbox.dialog={title,build,submit,label};}};
  runInNewContext(source.slice(source.indexOf('const stagePrompts='),source.indexOf('function basisEditor(')),sandbox);
+ sandbox.syncScope=(_stage,key)=>{elements.target.value=key??'';elements.target.dataset.value=key??'';};
  return {sandbox,elements,actions,unit,session};
 }
 test('개념 작성 · 항목별 제안 범위와 기존 확정안 유지, 전송 전 호출 0회',()=>{
@@ -27,6 +28,9 @@ test('개념 작성 · 항목별 제안 범위와 기존 확정안 유지, 전�
 test('개념 작성 · 기존 요청문 교체 취소 시 초안과 범위를 보존',()=>{
  const s=screen(false);s.elements.request.value='교사가 입력 중인 요청';s.elements.target.value='G1';
  s.sandbox.prepareConcept('개념렌즈');assert.equal(s.elements.request.value,'교사가 입력 중인 요청');assert.equal(s.elements.target.value,'G1');assert.equal(s.actions.length,0);
+});
+test('요청문 준비 · 같은 항목에서 선택한 G1 세부 범위를 유지',()=>{
+ const s=screen();s.elements.stage.value='G';s.elements.target.value='G1';s.sandbox.prepareStage('G');assert.equal(s.elements.target.value,'G1');assert.equal(s.actions.length,0);
 });
 test('개념 확정 · 창 열기는 무변경, 원문 후보 채택과 교사 편집 문안 확정 구분',async()=>{
  const s=screen();s.sandbox.confirmConcept('개념렌즈');assert.equal(s.actions.length,0);assert.equal(s.sandbox.dialog.title,'개념렌즈 확정');

@@ -37,7 +37,7 @@ test('무료 개념 웹 · 조회는 단원 격리·무변경·모델 및 MCP �
 });
 test('무료 개념 화면 · 선택 목록은 별도 교사 확정 창으로 이동하고 유료 검토는 전송 준비만',()=>{
  const js=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
- assert.match(js,/관련 개념 후보 추출 · 무료/);assert.match(js,/개념 간 관계 검토 · 유료/);
+ assert.match(js,/관련 개념 후보 추출 · 무료/);assert.match(js,/개념 간 관계 AI 검토/);
  const browser=js.slice(js.indexOf('async function relatedBrowser'),js.indexOf('function basisEditor'));
  assert.match(browser,/confirmConcept\('관련개념',text.value.trim\(\)\)/);assert.doesNotMatch(browser,/action\(|fetch\(|innerHTML|prepareConcept/);
 });

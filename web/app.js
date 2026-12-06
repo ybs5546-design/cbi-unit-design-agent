@@ -7,6 +7,7 @@ const empty=text=>el('p',text,'muted');
 let index={},unit=null,working=false,version='1.1',mode='mock',formAction=null,guidedStage=null;
 const groups=[['교육과정 분석','analysis',null],['핵심 아이디어','curriculumCore',null],['단원 핵심 아이디어','핵심아이디어',/^(?:단원)?핵심아이디어$/],['개념렌즈와 관련 개념','concepts',/^(?:개념렌즈|렌즈|관련개념)$/],['일반화','G',/^G\d+$/],['탐구질문','Q',/^Q\d+$/],['평가','E',/^E\d+$/],['차시별 수업','L',/^L\d+$/]];
 const stagePrompts={
+  whole:'현재 단원 전체의 교육과정 근거, 목표 이해, 일반화, 탐구질문, 평가와 차시별 수업 사이의 정합성을 검토해 줘. 확인된 근거와 추가 확인이 필요한 부분을 구분하고, 이번에는 진단에 집중해 줘.',
   analysis:'먼저 이 단원의 교육과정을 분석해 줘. 확인된 교육과정과 교사 제공 자료를 근거로 성취기준, 필요한 지식·이해와 과정·기능 및 가치·태도, 교과·영역 핵심 아이디어의 연결을 살펴보고 단원이 어떤 흐름으로 전개되면 좋을지 이유와 함께 제안해 줘. 자료에 없는 내용은 공식 원문처럼 만들지 말고 추가 자료가 필요한 부분을 알려 줘. 설계 문장을 확정하지 말고 협의할 분석안을 제시해 줘.',
   curriculumCore:'교육과정에 실제로 제시된 교과·영역의 핵심 아이디어를 출처와 함께 확인해 줘. 단원 핵심 아이디어와 구분하고, 원문이 확보되지 않았다면 확인이 필요하다고 알려 줘. 에이전트의 해석을 원문처럼 만들지 말고 이 단원과의 연결은 별도 해석으로 설명해 줘.',
   핵심아이디어:'앞서 분석한 교육과정과 현재 설계 맥락을 바탕으로 단원 전체에서 도달할 상위 수준의 단원 핵심 아이디어를 공동 설계하고 싶어. 교육과정 핵심 아이디어와 구별해 구체적인 문장과 교육적 이유를 검토 후보로 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
@@ -16,13 +17,28 @@ const stagePrompts={
   E:'현재 교육과정, 목표 이해와 탐구질문을 바탕으로 평가 및 전이 과제를 함께 설계해 줘. 학생 수행, 평가 증거와 기준, 수업에서 필요한 탐구 경험을 연결하고 확인되지 않은 조건은 표시해 검토 후보로 제안해 줘. 기존 확정안은 자동으로 변경하지 마.',
   L:'현재 교육과정 분석, 목표 이해, 탐구질문과 평가를 연결해 차시별 수업을 구체화해 줘. 탐구 경험, 자료, 학생 사고, 학습 증거와 다음 차시의 연결을 검토 후보로 제안해 줘. 차시 수 등 미확인 조건은 먼저 확인하고 기존 확정안은 자동으로 변경하지 마.'
 };
+function scopeChoices(stage,items){
+ const group={핵심아이디어:'핵심아이디어',G:'일반화',Q:'질문',E:'평가',L:'차시'}[stage];
+ const keys=Object.keys(items||{}).filter(k=>stage==='concepts'?/^(개념렌즈|렌즈|관련개념)$/.test(k):stage==='whole'?true:group?stage.length===1?new RegExp('^'+stage+'[1-9]\\d*$').test(k):k===group:false).sort((a,b)=>a.localeCompare(b,'ko',{numeric:true}));
+ if(stage==='concepts')return [['','개념렌즈와 관련 개념'],['개념렌즈','개념렌즈'],['관련개념','관련 개념']];
+ if(!group)return [['',stage==='whole'?'전체 단원':'현재 근거 자료 전체']];
+ return [[group,stage.length===1?'전체 '+({G:'일반화',Q:'탐구질문',E:'평가',L:'차시'}[stage]):'단원 핵심 아이디어'],...keys.filter(k=>k!==group).map(k=>[k,k])];
+}
+function syncScope(stage=$('stage').value,preferred){
+ const choices=scopeChoices(stage,unit?.items),wanted=preferred??$('target').dataset.value;
+ $('target').replaceChildren(...choices.map(([value,label])=>new Option(label,value)));
+ $('target').value=choices.some(([v])=>v===wanted)?wanted:choices[0][0];$('target').dataset.value=$('target').value;
+ const label=groups.find(g=>g[1]===stage)?.[0]||'전체 단원 검토';
+ $('scopeHint').textContent='이번 협의: '+label+' · '+($('target').selectedOptions[0]?.textContent||'전체')+' · 확정안 변경은 별도 승인 후';
+}
 function prepareStage(key){
   if(!unit)return false;
   if($('request').value.trim()&&!confirm('입력 중인 요청을 선택한 항목의 시작 문안으로 바꿀까요?'))return false;
+  const sameStage=$('stage').value===key,selectedTarget=$('target').value;
   $('stage').value=key;
   guidedStage=key;
   const target={핵심아이디어:'핵심아이디어',G:'일반화',Q:'질문',E:'평가',L:'차시'}[key]||'';
-  $('target').value=target;$('target').dataset.value=target;
+  syncScope(key,sameStage?selectedTarget:target);
   $('request').value=stagePrompts[key];sessionStorage.setItem(draftKey(),$('request').value);
   $('plan').classList.remove('open');$('request').focus();
   status('요청문을 준비했습니다. 자유롭게 수정하고 무료 미리보기로 확인하세요.');
@@ -34,7 +50,7 @@ const conceptRequests={
 };
 function prepareConcept(key){
   if(!prepareStage('concepts'))return;
-  $('target').value=key;$('target').dataset.value=key;
+  syncScope('concepts',key);
   $('request').value=conceptRequests[key];sessionStorage.setItem(draftKey(),$('request').value);
   status((key==='개념렌즈'?'개념렌즈':'관련 개념')+' 제안 요청을 준비했습니다. 내용을 확인하고 협의 전송을 누르세요. 아직 AI를 호출하지 않았습니다.');
 }
@@ -148,7 +164,7 @@ async function reload(name){
     if(!access){
       access=button('실제 에이전트 연결',()=>modal('실제 에이전트 연결',box=>{
         field(box,'운영자가 안내한 체험 접근 코드','code','',null,'password');
-        box.append(empty('API 키는 서버에서 관리합니다. 코드 입력 후 각 유료 요청을 별도로 승인합니다.'));
+        box.append(empty('운영자가 허용한 실제 AI를 이용합니다. 자료를 외부 AI에 보내기 전에 요청별로 확인합니다. 이용자에게 별도 결제를 요구하지 않습니다.'));
       },async d=>{await api('access',{code:d.code});await reload(unit?.name);},'연결'));
       access.id='cloudAccess';document.querySelector('header').append(access);
     }
@@ -158,15 +174,17 @@ async function reload(name){
 }
 async function action(type,data={},name=unit?.name){
   if(working)throw Error('진행 중인 요청이 있습니다.');
-  const rev=unit?.rev;lock(true);status('요청 준비 중…');
-  const timer=setInterval(async()=>{try{const r=await api('status?unit='+encodeURIComponent(name));if(working && r.stage)status(r.stage+'…');}catch{}},600);
+  const rev=unit?.rev,started=Date.now();let finished=false,lastStage='요청 준비 중';lock(true);status(lastStage+'…');
+  const actual=['talk','analyze'].includes(type)&&data.mode==='live';
+  const paint=()=>{if(!finished&&working)status((actual?'실제 AI 요청 · ':'')+lastStage+' · '+Math.floor((Date.now()-started)/1000)+'초 경과'+(actual?' · 중복 전송을 막고 있습니다.':''));};
+  const timer=setInterval(async()=>{paint();try{const r=await api('status?unit='+encodeURIComponent(name));if(!finished&&working&&r.stage){lastStage=r.stage;paint();}}catch{}},1000);
   try{
     const r=await api('action',{action:type,name,rev,...data});
     await reload(name);status(r.message||'무료 점검 완료 · 생성 호출 0회');return r;
   }catch(e){
     try{await reload(name);}catch{}
-    status(e.message+(data.mode==='live'?' · 과금 여부는 사용 기록에서 확인하세요.':''));throw e;
-  }finally{clearInterval(timer);lock(false);}
+    status(e.message);throw e;
+  }finally{finished=true;clearInterval(timer);lock(false);}
 }
 function run(fn){return async()=>{try{await fn();}catch(e){status(e.message);}};}
 function modal(title,build,submit,label='저장'){
@@ -220,15 +238,17 @@ function edit(key){
   },d=>action('set',{key:d.key,text:d.text,links:d.links.split(',').map(x=>x.trim()).filter(Boolean),details:rich?Object.fromEntries(rich.map(k=>[k,d[k]])):undefined}),'이 문안으로 확정');
 }
 function candidate(p){
-  const box=el('article',null,'candidate');box.append(el('h3','검토 후보 #'+p.id+' · '+p.key+' · '+p.status),el('p',p.text));
+  const box=el('article',null,'candidate');box.append(el('h3','검토 후보 #'+p.id+' · '+p.key),el('span',stateLabel(p.status),'state-badge '+stateClass(p.status)),el('p',p.text));
   if(p.details)box.append(pre(p.details));if(p.links.length)box.append(empty('연결 · '+p.links.join(', ')));
-  if(['검토 중','보류'].includes(p.status))for(const [v,t] of [['accept','수용·확정'],['hold','보류'],['reject','거절']]){
+  if(['검토 중','보류'].includes(p.status))for(const [v,t] of [['accept','그대로 확정'],['hold','보류'],['reject','채택하지 않음']]){
     box.append(button(t,run(async()=>{if(confirm('#'+p.id+' 후보를 '+t+'할까요?'))await action('decision',{id:p.id,choice:v});})));
   }
   if(/^G[1-9]\d*$/.test(p.key)&&['검토 중','보류'].includes(p.status))box.append(button('수정 후 확정',()=>{
     modal(p.key+' 수정 후 확정',box=>{box.append(empty('선택한 후보를 미리 채웠습니다. 수정 후 확정하면 해당 일반화가 변경됩니다.'));field(box,'확정 문안','text',p.text,null,'area');},d=>action('confirmEditedGeneralization',{id:p.id,text:d.text}),'이 문안으로 확정');
   }));return box;
 }
+function stateLabel(status){return ({'검토 중':'교사 검토 전','채택':'교사 확정','미채택':'채택하지 않음','수정하여 채택':'수정 후 교사 확정'})[status]||status;}
+function stateClass(status){return ['채택','수정하여 채택'].includes(status)?'confirmed':status==='검토 중'?'pending':status==='보류'?'held':'neutral';}
 function importGeneralization(){
   const answers=unit.turns.flatMap((t,i)=>t.answer.split(/\n\s*\n/).map(text=>({turn:i+1,text:text.trim()})).filter(x=>x.text));
   if(!answers.length){status('먼저 저장된 협의 답변이 있어야 문장을 가져올 수 있습니다.');return;}
@@ -247,7 +267,7 @@ function generalizationCandidates(box){
   const active=unit.proposals.filter(p=>/^G[1-9]\d*$/.test(p.key)&&['검토 중','보류'].includes(p.status));
   box.append(el('h4','일반화 검토 후보'));
   if(active.length){
-    box.append(empty('문장별로 수용·확정, 보류 또는 거절을 선택하세요. 수용·확정은 해당 일반화의 현재 확정안을 변경하므로 확인 후 진행합니다.'));
+    box.append(empty('문장별로 그대로 확정, 수정 후 확정, 보류 또는 채택하지 않음을 선택하세요. 확정하면 해당 일반화의 현재 확정안이 변경되므로 확인 후 진행합니다.'));
     for(const p of active)box.append(candidate(p));
   }else{
     box.append(empty('등록된 일반화 검토 후보가 없습니다. AI 답변 본문에만 있는 문장은 자동으로 후보나 확정안이 되지 않습니다. 아래에서 기존 답변의 문장을 선택해 후보로 가져올 수 있습니다.'));
@@ -278,27 +298,27 @@ function render(){
   $('units').replaceChildren(...index.units.map(name=>{const b=button(name,run(async()=>{await reload(name);$('preview').replaceChildren();status('');$('library').classList.remove('open');}));if(name===unit?.name)b.className='active';return b;}));
   if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
   $('current').textContent=unit?.name||'단원 선택';$('meta').textContent=unit?[unit.meta.subject,unit.meta.grade].join(' · '):'개념기반 탐구수업';
-  $('unitbar').replaceChildren(el('small',index.cloud&&!index.paid?'접근 코드 연결 후 실제 협의 가능':mode==='live'?'유료 협의 · 판단 v'+version:'무료 모의 협의 · 판단 v'+version));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
+  $('unitbar').replaceChildren(el('small',index.cloud&&!index.paid?'접근 코드 연결 후 실제 협의 가능':mode==='live'?'실제 AI 협의 · 판단 v'+version:'화면 연습용 모의 협의 · 판단 v'+version));if(unit)$('unitbar').append(button('단원 정보',()=>metaForm(false)));
+  $('usageHint').textContent=index.aiUsage?'오늘 이 브라우저 요청 '+index.aiUsage.sessionUsed+'/'+index.aiUsage.sessionLimit+'회 · 지금 이용 가능 '+index.aiUsage.remaining+'회 (운영 전체 한도 반영)':index.cloud?'실제 AI 연결 후 이용 가능한 요청 횟수를 확인할 수 있습니다.':'로컬 모드 · 운영 서버의 요청 횟수 정보 없음';
+  $('send').textContent=mode==='live'?'AI에게 협의 요청':'모의 협의 실행';
   const storageNotice=$('storageNotice');
   if(storageNotice){
     storageNotice.hidden=!index.storage;storageNotice.replaceChildren();
     if(index.storage){
-      storageNotice.append(el('p',index.storage.synced?'Supabase에 저장됨 · 같은 브라우저에서 다시 이어갈 수 있습니다.':'Supabase 저장 미완료 · 현재 서버에 남은 자료를 내보내 보관하세요. AI 요청은 연결 복구 후 사용할 수 있습니다.'));
+      storageNotice.append(el('p',index.storage.synced?'저장 완료 · 이 브라우저에서 이어서 설계할 수 있습니다.':'저장 미완료 · 현재 서버에 남은 자료를 내보내 보관하세요. AI 요청은 연결 복구 후 사용할 수 있습니다.'));
       if(!index.storage.synced)storageNotice.append(button('저장 다시 시도',run(async()=>{await api('sync',{});await reload(unit?.name);status('Supabase 저장을 확인했습니다. AI 호출은 하지 않았습니다.');})));
     }
   }
   for(const id of ['sources','standards','timeline','items','notes','target'])$(id).replaceChildren();
-  const options=['','개념렌즈','관련개념','일반화','질문','차시','평가',...Object.keys(unit?.items||{})],prev=$('target').dataset.value;
-  for(const k of new Set(options))$('target').add(new Option(k||'전체 범위',k));
-  $('target').value=options.includes(prev)?prev:'';
   const previousStage=$('stage').value;
-  $('stage').replaceChildren(...groups.map(([label,key])=>new Option(label,key)));
+  $('stage').replaceChildren(...groups.map(([label,key])=>new Option(label,key)),new Option('전체 단원 검토','whole'));
   $('stage').value=previousStage||'analysis';
+  syncScope();
   $('request').value=unit?sessionStorage.getItem(draftKey())||'':'';
   if(!unit?.turns.length){
-    const box=el('div',null,'empty');box.append(el('h2',unit?'첫 협의를 시작하세요':'어떤 단원을 설계할까요?'),
-      el('p',unit?'교육과정 자료를 등록하고 교육과정 분석부터 단원의 전개 방향을 함께 살펴보세요. 필요한 항목으로 자유롭게 이동할 수 있습니다.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
-    box.append(unit?button('교육과정 분석 요청 준비',()=>prepareStage('analysis')):button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
+    const box=el('div',null,'empty');box.append(el('h2',unit?'이 단원의 설계를 시작해 볼까요?':'어떤 단원을 설계할까요?'),
+      el('p',unit?'교육과정 근거를 확인하고 가지고 계신 자료를 더해 주세요. 자료가 부족하면 확인이 필요한 부분부터 함께 살펴볼 수 있습니다.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
+    if(unit){const starts=el('div',null,'start-actions');starts.append(button('① 교육과정 근거 찾기',run(()=>action('evidence'))),button('② 내 자료 등록하기',()=>$('add').click()),button('③ 교육과정 분석 협의 준비',()=>prepareStage('analysis')));box.append(starts,empty('권장 시작 순서입니다. 필요한 설계 항목으로 언제든 이동할 수 있습니다. 자료 조회·등록과 요청 준비는 AI 생성 횟수를 사용하지 않습니다.'));}else box.append(button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
   }
   for(const t of unit?.turns||[]){
     const teacher=el('article',null,'turn teacher');teacher.append(el('h3','교사의 요청'),el('p',t.request));
@@ -311,9 +331,9 @@ function render(){
   for(const f of unit?.files||[]){
     const details=el('details');details.append(el('summary',f.title),el('p',f.filename+' · '+f.pages+'쪽 · '+f.status));
     if(f.analyzedAt)details.append(button('판독 결과',run(async()=>{const r=await api('reading?unit='+encodeURIComponent(unit.name)+'&id='+f.id);modal('첨부 판독 · 미대조',box=>box.append(pre(r.reading)),null);})));
-    details.append(button(f.analyzedAt?'유료 재판독':'유료 판독',run(async()=>{
+    details.append(button(f.analyzedAt?'AI 재판독':'AI 판독',run(async()=>{
       if(!index.paid)throw Error('유료 허용 모드와 서버 API 키가 필요합니다.');
-      if(confirm('이 파일을 외부 API로 보내 유료 판독할까요?'))await action('analyze',{id:f.id,again:!!f.analyzedAt,mode:'live',approved:true,token:crypto.randomUUID()});
+      if(confirm('이 파일을 외부 AI로 보내 판독할까요? 실제 AI 요청 횟수를 사용합니다.'))await action('analyze',{id:f.id,again:!!f.analyzedAt,mode:'live',approved:true,token:crypto.randomUUID()});
     })),button('삭제',run(async()=>{if(confirm('원본과 판독 결과를 삭제할까요?'))await action('remove',{id:f.id});})));$('sources').append(details);
   }
   if(!$('sources').children.length)$('sources').append(empty('등록한 자료가 없습니다.'));
@@ -323,7 +343,7 @@ function render(){
     if(!rx){
       const d=el('details'),record=unit?.sources.find(s=>s.designSection===key);
       d.dataset.section=key;
-      const sm=el('summary',label);sm.append(el('small',record?'기록됨':'미등록'));d.append(sm);
+      const sm=el('summary',label);sm.append(el('small',record?'기록됨':'아직 등록하지 않음','state-badge '+(record?'confirmed':'neutral')));d.append(sm);
       d.append(empty(key==='analysis'?'교육과정과 단원 전개 방향에 대한 분석·해석':'교육과정의 교과·영역 핵심 아이디어 원문 · 단원 핵심 아이디어와 구분'));
       if(record){d.append(el('p',record.text),empty(record.kind));if(record.sourceRef)d.append(empty('출처 · '+record.sourceRef));}
       if(unit){
@@ -336,7 +356,7 @@ function render(){
     const d=el('details'),sm=el('summary',label),rows=Object.entries(unit?.items||{}).filter(([k])=>rx.test(k)).sort(([a],[b])=>Number(a.match(/\d+$/)?.[0]||0)-Number(b.match(/\d+$/)?.[0]||0));
     d.dataset.section=key;
     const count=(unit?.proposals||[]).filter(p=>rx.test(p.key)&&['검토 중','보류'].includes(p.status)).length;
-    sm.append(el('small',(rows.length?'확정 '+rows.length:'미설계')+(count?' · 후보 '+count:'')));d.append(sm);
+    sm.append(el('small',(rows.length?'교사 확정 '+rows.length:'아직 작성하지 않음')+(count?' · 검토할 제안 '+count:''),'state-badge '+(count?'pending':rows.length?'confirmed':'neutral')));d.append(sm);
     for(const [k,v] of rows){
       const row=key==='L'?el('details'):el('div');
       if(key==='L')row.append(el('summary',k+' · '+(v.details?.차시범위||'차시 범위 미기록')+' · '+v.text));else row.append(el('p',k+' · '+v.text));
@@ -347,7 +367,7 @@ function render(){
       if(key==='concepts'){
         for(const [id,label] of [['개념렌즈','개념렌즈'],['관련개념','관련 개념']]){
           const actions=el('div',null,'concept-actions');actions.append(el('h4',label));
-          if(id==='관련개념')actions.append(button('관련 개념 후보 추출 · 무료',relatedBrowser),button('개념 간 관계 검토 · 유료',()=>prepareConcept(id)));
+          if(id==='관련개념')actions.append(button('관련 개념 후보 추출 · 무료',relatedBrowser),button('개념 간 관계 AI 검토',()=>prepareConcept(id)));
           else actions.append(button(label+' 작성',()=>prepareConcept(id)));
           actions.append(button(label+' 확정 · 무료',()=>confirmConcept(id)));d.append(actions);
         }
@@ -364,13 +384,14 @@ function render(){
 }
 $('new').onclick=()=>metaForm(true);
 $('request').oninput=()=>{if(unit)sessionStorage.setItem(draftKey(),$('request').value);};
-$('target').onchange=()=>$('target').dataset.value=$('target').value;
+$('target').onchange=()=>{syncScope($('stage').value,$('target').value);};
 $('prepareStage').onclick=()=>prepareStage($('stage').value);
-$('stage').onchange=()=>{guidedStage=$('stage').value;};
+$('stage').onchange=()=>{guidedStage=$('stage').value;syncScope($('stage').value,undefined);};
 $('settings').onclick=()=>modal('협의 설정',box=>{
   field(box,'설계 판단 지식','version',version,[['1.1','v1.1 · 기본'],['1.2','v1.2 · 보강']]);
   field(box,'협의 모드','mode',mode,index.cloud?[['live','실제 에이전트 · 접근 코드 필요']]:[['mock','무료 모의 응답'],...(index.paid?[['live','실제 API · 유료']]:[])]);
   box.append(empty('v0.10 · GPT-6.2 Astra · high · 최대 8,000토큰. 설정은 다음 요청부터 적용됩니다.'));
+  box.append(empty('운영 안내: 연결된 API 계정에 사용 비용이 청구됩니다. 이용자에게 별도 결제를 요구하지 않습니다. 요청 한도는 실패를 포함한 서버의 요청 시작 기록 기준이며 한국 시간 오전 9시(UTC 자정)에 갱신됩니다. 전송 중단·오류가 있어도 이미 처리된 요청에는 비용이 발생할 수 있습니다.'));
 },d=>{version=d.version;mode=d.mode;render();},'적용');
 $('note').onclick=()=>modal('판단 근거 메모',box=>field(box,'기억할 이유·수업 여건·쟁점','text','',null,'area'),d=>action('note',d));
 $('evidence').onclick=run(()=>action('evidence'));
@@ -378,7 +399,7 @@ $('add').onclick=()=>modal('수업 자료 추가',box=>{
   field(box,'자료명','title');field(box,'자료 구분','kind','교사 제공 발췌',[['교사 제공 발췌','교사 제공 발췌 · 미대조'],['교사 해석','교사 해석']]);
   field(box,'본문을 붙여 넣거나 파일을 선택하세요','text','',null,'area');
   field(box,'파일 선택','file','',null,'file').accept='.txt,.md,.pdf,.png,.jpg,.jpeg';
-  box.append(empty('텍스트 15,000자 · 파일당 8MiB · PDF 1~12쪽 · 이미지 16MP, 한 변 8,192px 이하. 첨부는 무료이며 판독은 별도 유료 요청입니다. 학생 식별 정보는 제외해 주세요.'));
+  box.append(empty('텍스트 15,000자 · 파일당 8MiB · PDF 1~12쪽 · 이미지 16MP, 한 변 8,192px 이하. 자료 등록은 AI 생성 없이 처리하며 판독은 별도 AI 요청 횟수를 사용합니다. 학생 식별 정보는 제외해 주세요.'));
 },async d=>{
   if(!d.file.size)return action('source',d);
   if(d.file.size>8388608)throw Error('파일은 최대 8MiB입니다.');
@@ -392,7 +413,7 @@ $('previewBtn').onclick=run(async()=>{const r=await action('preview',request());
 $('send').onclick=run(async()=>{
   if(index.storage&&!index.storage.synced)throw Error('먼저 Supabase 저장 연결을 복구해 주세요. 새 AI 요청을 전송하지 않았습니다.');
   if(index.cloud&&!index.paid)throw Error('상단의 실제 에이전트 연결에서 체험 접근 코드를 입력해 주세요.');
-  if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 모델로 보내 유료 응답을 1회 생성할까요?'))return;
+  if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 AI로 보내 답변을 생성할까요? 실제 AI 요청 횟수를 사용합니다. 이용자에게 별도 결제를 요구하지 않습니다.'))return;
   await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});guidedStage=null;sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;
 });
 $('designCheck').onclick=run(designCheck);

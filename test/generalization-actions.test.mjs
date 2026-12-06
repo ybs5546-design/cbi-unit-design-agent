@@ -16,7 +16,7 @@ function screen(proposals,approve=true){
 const buttons=n=>[...(n.tag==='button'?[n]:[]),...n.children.flatMap(buttons)];
 test('일반화 우측 후보 · 활성 문장별 수용·확정·보류·거절 표시와 명시적 결정',async()=>{
  const s=screen([{id:1,key:'G1',text:'새 문장',status:'검토 중',links:[]},{id:2,key:'G2',text:'보류 문장',status:'보류',links:[]},{id:3,key:'Q1',text:'질문',status:'검토 중',links:[]},{id:4,key:'G3',text:'과거 후보',status:'거절',links:[]}]);
- const before=JSON.stringify(s.unit),b=buttons(s.box);assert.deepEqual(b.map(n=>n.text),['수용·확정','보류','거절','수정 후 확정','수용·확정','보류','거절','수정 후 확정']);assert.equal(s.calls.length,0);
+ const before=JSON.stringify(s.unit),b=buttons(s.box);assert.deepEqual(b.map(n=>n.text),['그대로 확정','보류','채택하지 않음','수정 후 확정','그대로 확정','보류','채택하지 않음','수정 후 확정']);assert.equal(s.calls.length,0);
  await b[0].click();await b[1].click();await b[6].click();
  assert.equal(s.calls[0].data.id,1);assert.equal(s.calls[0].data.choice,'accept');assert.equal(s.calls[1].data.choice,'hold');assert.equal(s.calls[2].data.id,2);assert.equal(s.calls[2].data.choice,'reject');assert.equal(JSON.stringify(s.unit),before);
 });
