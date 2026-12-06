@@ -1,3 +1,4 @@
+import {finalDesign} from './design-inspection.mjs';
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -158,14 +159,7 @@ export function designSummary(unit){
 export function exportDesign(store,unit,kind){
   const dir=mkdtempSync(join(store.folder,'review-'));
   if(kind==='final'){
-    const lines=['# '+unit.title,'','## 교사 확정 단원 설계'];
-    for(const [key,item] of Object.entries(unit.items)){
-      lines.push('','### '+key,item.text,...Object.entries(item.details??{}).map(([k,v])=>'- '+k+' · '+v));
-      if(item.links.length)lines.push('연결 · '+item.links.join(', '));
-    }
-    for(const [prefix,label] of [['L','차시'],['E','평가·전이']])if(!Object.keys(unit.items).some(k=>new RegExp('^'+prefix+'\\d+$').test(k)))lines.push('',label+' · 확정된 항목 없음');
-    lines.push('','## 자료 확인 상태',...unit.teacherSources.map(s=>'- '+s.title+' · '+s.kind),
-      ...(unit.curriculumEvidence?.records??[]).map(s=>'- '+s.code+' · '+s.verificationStatus+' (MCP 기록)'));
+    const lines=[finalDesign(unit)];
     const path=join(dir,'교사용_최종안.md');writeFileSync(path,lines.join('\n'));return path;
   }
   const lines=[designSummary(unit)];

@@ -17,6 +17,7 @@ const {unitEvidence,exportDesign}=await import('../agent/design-review.mjs');
 const {decisionRoute,decisionGuide}=await import('../agent/intent.mjs');
 const {curriculumCore,selectedCore}=await import('../agent/curriculum-core.mjs');
 const {relatedConcepts}=await import('../agent/related-concepts.mjs');
+const {inspectDesign,basisFingerprint}=await import('../agent/design-inspection.mjs');
 
 function demand(condition,message){if(!condition)throw Error(message);}
 function string(value,max){demand(typeof value==='string' && value.trim() && value.length<=max,'입력 길이와 필수 항목을 확인하세요.');return value.trim();}
@@ -74,6 +75,7 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
         demand(store.names().includes(name),'단원을 먼저 선택하세요.');
         if(url.pathname==='/api/curriculum-core')return safeSend(res,200,curriculumCore({subject:url.searchParams.get('subject')??store.load(name).unit.meta.subject,edition:url.searchParams.get('edition')??'2022.12'}));
         if(url.pathname==='/api/unit')return safeSend(res,200,snapshot(name));
+        if(url.pathname==='/api/design-check')return safeSend(res,200,inspectDesign(store.load(name).unit));
         if(url.pathname==='/api/related-concepts')return safeSend(res,200,relatedConcepts(store.load(name).unit,
           files.list(name).filter(f=>f.analyzedAt).map(f=>({...f,analysis:files.result(name,f.id)}))));
         if(url.pathname==='/api/reading')return safeSend(res,200,{reading:files.result(name,Number(url.searchParams.get('id')))});
@@ -115,6 +117,7 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
           demand(sourceRef.length<=1000,'출처는 1,000자 이내로 입력하세요.');
           const record={designSection:b.section,title:b.section==='analysis'?'교육과정 분석':'교육과정 핵심 아이디어',
             text:string(b.text,15000),sourceRef,kind:b.section==='analysis'?'교사 확인 해석':'교사 제공 발췌 · 미대조'};
+          if(b.section==='analysis')record.basisFingerprint=basisFingerprint(unit);
           const existing=unit.teacherSources.findIndex(s=>s.designSection===b.section);
           const previous=existing<0?null:unit.teacherSources[existing];
           if(existing<0)unit.teacherSources.push(record);else unit.teacherSources[existing]=record;
@@ -152,13 +155,6 @@ export function makeServer({folder=home,allowLive=false,evidence=unitEvidence,si
           const path=exportDesign(store,unit,b.kind==='final'?'final':'full');
           const filename={final:'교사용_최종안.md',record:'단원설계.md',audit:'검토기록.json'}[b.kind];
           let content=readFileSync(b.kind==='final'?path:join(path,filename),'utf8');
-          if(b.kind==='final'){
-            const basis=['analysis','curriculumCore'].flatMap(section=>{
-              const s=unit.teacherSources.find(s=>s.designSection===section);
-              return s?['## '+s.title,s.text,s.kind,...(s.sourceRef?['출처 · '+s.sourceRef]:[])]:[];
-            });
-            if(basis.length)content=content.replace(/^(#[^\n]*\n)/,'$1\n'+basis.join('\n\n')+'\n');
-          }
           return safeSend(res,200,{filename,content});
         }else if(['preview','talk','analyze','evidence'].includes(action)){
           if(action==='analyze'||action==='talk'){

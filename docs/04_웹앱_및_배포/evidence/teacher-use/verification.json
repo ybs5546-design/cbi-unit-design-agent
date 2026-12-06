@@ -1,0 +1,30 @@
+{
+  "sourceSha256": "df2803c6e67a7b762128414cbdedef49c486d69761636ef55f98f01e9282a47c",
+  "confirmed": 23,
+  "turns": 10,
+  "allConfirmedTextAndDetailsPreserved": true,
+  "unitUnchanged": true,
+  "Q2": {
+    "status": "미채택",
+    "rejectEvent": {
+      "id": 44,
+      "at": "2026-12-06T08:48:55.080Z",
+      "kind": "웹 decision",
+      "detail": {
+        "revision": 27,
+        "id": 8,
+        "choice": "reject"
+      }
+    }
+  },
+  "E2": {
+    "status": "검토 중",
+    "inFinalBody": false
+  },
+  "L5Warning": {
+    "kind": "미확정·없는 참조",
+    "key": "L5",
+    "message": "E2 · 활성 후보만 있음"
+  },
+  "issueCount": 17
+}
