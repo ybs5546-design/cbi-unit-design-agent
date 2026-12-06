@@ -31,3 +31,23 @@ dialog.wide { width: min(1100px, 96vw); max-width: 96vw; }
 .state-badge.neutral { background:#f0f1ed; color:#5e655f; }
 #scopeHint,#usageHint { font-size:12px; line-height:1.5; margin:7px 0; }
 .scopeLabel { font-size:12px; }
+.workspaceTools,.historyTools,.reviewTools,.inputHeading { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.workspaceTools,.historyTools { padding:7px 5%; border-bottom:1px solid var(--line); flex-shrink:0; font-size:12px; }
+.historyTools select { flex:1; min-width:100px; max-width:65%; }
+.inputHeading { justify-content:space-between; }
+.inputHeading button { font-size:12px; }
+.composer { flex-shrink:0; max-height:55vh; overflow-y:auto; }
+.composer.expanded textarea { min-height:20vh; max-height:30vh; }
+main.has-conversation .heading { padding-top:10px; padding-bottom:8px; }
+main.has-conversation .heading h1 { font-size:25px; margin:4px 0; }
+#timeline { min-height:60px; scroll-behavior:auto; }
+@media(min-width:941px){
+ .workspace>.library { grid-column:1; grid-row:1; }
+ .workspace>main { grid-column:2; grid-row:1; }
+ .workspace>.plan { grid-column:3; grid-row:1; }
+ .workspace.hide-left { grid-template-columns:0 minmax(340px,1fr) minmax(255px,25%); }
+ .workspace.hide-right { grid-template-columns:minmax(200px,18%) minmax(340px,1fr) 0; }
+ .workspace.hide-left.hide-right { grid-template-columns:0 minmax(340px,1fr) 0; }
+ .workspace.hide-left>.library,.workspace.hide-right>.plan { display:none; }
+}
+@media(max-width:650px){ .workspaceTools,.historyTools { padding-left:12px; padding-right:12px; } .historyTools select { max-width:55%; } .composer.expanded textarea { min-height:20vh; max-height:30vh; } }

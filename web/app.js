@@ -152,7 +152,7 @@ function lock(value){
   working=value;
   $('request').disabled=value||!unit;
   for(const n of document.querySelectorAll('button,select'))n.disabled=value;
-  if(!value){for(const id of ['send','previewBtn','add','evidence','note','download','target','stage','prepareStage'])$(id).disabled=!unit;}
+  if(!value){for(const id of ['send','previewBtn','add','evidence','note','download','target','stage','prepareStage','designCheck','designFlow'])$(id).disabled=!unit;$('historySelect').disabled=!unit?.turns.length;$('latestTurn').disabled=!unit?.turns.length;}
 }
 async function reload(name){
   if(name!==unit?.name){$('preview').replaceChildren();$('target').dataset.value='';$('stage').value='analysis';guidedStage=null;}
@@ -274,27 +274,55 @@ function generalizationCandidates(box){
   }
 }
 function checkSection(key){return /^[GQLE]\d+$/.test(key)?key[0]:key==='관련개념'||/렌즈/.test(key)?'concepts':key==='핵심아이디어'?'핵심아이디어':key;}
-function showDesignCheck(result){
- modal('단원 전체 흐름 및 무료 구조 점검',box=>{
+function issueGroup(issue){return /수업 준비|자료 확인|자료 변경|근거 대조/.test(issue.kind)?'자료 및 수업 준비':/연결/.test(issue.kind)?'연결 정보':'설계 상태';}
+function showDesignCheck(result,view='issues'){
+ modal(view==='flow'?'전체 설계 흐름':'확인할 사항 · 무료 구조 점검',box=>{
+  box.append(button(view==='flow'?'확인할 사항 보기':'전체 설계 흐름 보기',()=>{$('dialog').close();showDesignCheck(result,view==='flow'?'issues':'flow');}));
+  if(view==='flow'){
   box.append(empty(result.note),el('h3','전체 설계 흐름 · 저장된 연결만 표시'));
   for(const s of result.standards)box.append(empty(s.code+' · '+s.text+' · '+s.status));
   const table=el('table',null,'flow-table'),head=el('tr');for(const label of ['성취기준(평가에 명시)','일반화','탐구질문','차시','평가·시기'])head.append(el('th',label));table.append(head);
   for(const row of result.flow){const tr=el('tr');const codes=[...new Set(row.assessments.flatMap(e=>e.standards.match(/\d+[가-힣]+\d+-\d+/g)??[]))];for(const text of [codes.join(', ')||'코드 연결 미확인',row.generalization+' · '+row.text,row.questions.join(', ')||'연결 미확인',row.lessons.join(', ')||'연결 미확인',row.assessments.map(e=>e.id+' · '+e.timing).join(' / ')||'연결 미확인'])tr.append(el('td',text));table.append(tr);}box.append(table);
   if(!result.flow.length)box.append(empty('확정된 일반화가 없습니다.'));
   for(const item of result.unlinked)box.append(empty('흐름 연결 미확인 · '+item.key+' · '+item.text+' · '+(item.standards||'')+' · '+(item.timing||'')));
+  }else{
+  box.append(empty(result.note),empty('아래 개수는 교육적 오류 개수가 아닙니다. 저장 상태·연결 기록·준비 확인을 구분한 목록입니다.'));
   box.append(el('h3','확정 '+result.confirmed.length+'개 · 미확정 후보 '+result.pending.length+'개'));
   for(const p of result.excluded)box.append(empty('확정되지 않은 과거 후보 · #'+p.id+' '+p.key+' · '+p.status+' · 번호의 공백 자체는 오류가 아닙니다.'));
   if(!result.issues.length)box.append(empty('규칙에서 발견한 경고가 없습니다. 교육적 정합성 확인 완료라는 뜻은 아닙니다.'));
-  for(const issue of result.issues){const item=el('div');item.append(el('p','['+issue.kind+'] '+issue.key+' · '+issue.message));
+  for(const category of ['설계 상태','연결 정보','자료 및 수업 준비']){
+  const issues=result.issues.filter(i=>issueGroup(i)===category);box.append(el('h3',category+' · '+issues.length+'개'));
+  if(!issues.length)box.append(empty('규칙에서 확인할 사항이 발견되지 않았습니다.'));
+  for(const issue of issues){const item=el('div');item.append(el('p','['+issue.kind+'] '+issue.key+' · '+issue.message));
    const section=checkSection(issue.key);
-   item.append(button('해당 항목 보기',()=>{$('dialog').close();const target=document.querySelector('#items details[data-section="'+section+'"]');if(target){$('plan').classList.add('open');target.open=true;target.scrollIntoView({block:'nearest'});}}));
+   item.append(button('해당 항목 보기',()=>{$('dialog').close();revealPanel('right');const target=document.querySelector('#items details[data-section="'+section+'"]');if(target){target.open=true;target.scrollIntoView({block:'nearest'});}}));
    item.append(button('재검토 요청 준비',()=>{$('dialog').close();if(prepareStage(groups.some(g=>g[1]===section)?section:'analysis')){$('request').value+='\n추가로 다음 구조 점검 결과를 교육적으로 재검토해 줘: '+issue.key+' · '+issue.message;sessionStorage.setItem(draftKey(),$('request').value);}}));box.append(item);
+  }
+  }
   }
  },null);
  $('dialog').classList.add('wide');
 }
-async function designCheck(){if(!unit||working)return;const result=await api('design-check?unit='+encodeURIComponent(unit.name));showDesignCheck(result);}
+async function designCheck(view='issues'){if(!unit||working)return;const result=await api('design-check?unit='+encodeURIComponent(unit.name));showDesignCheck(result,view);}
+let panelLayout={left:false,right:false};
+try{panelLayout={...panelLayout,...JSON.parse(localStorage.getItem('cbi-panel-layout')||'{}')};}catch{}
+function applyPanels(){
+ const workspace=document.querySelector('.workspace');workspace.classList.toggle('hide-left',Boolean(panelLayout.left));workspace.classList.toggle('hide-right',Boolean(panelLayout.right));
+ $('leftToggle').textContent=panelLayout.left?'단원·자료 펼치기':'단원·자료 접기';$('rightToggle').textContent=panelLayout.right?'설계안 펼치기':'설계안 접기';
+ $('leftToggle').setAttribute('aria-expanded',String(!panelLayout.left));$('rightToggle').setAttribute('aria-expanded',String(!panelLayout.right));
+ if(matchMedia('(max-width:940px)').matches){$('leftToggle').textContent='단원·자료';$('rightToggle').textContent='현재 설계안';$('leftToggle').setAttribute('aria-expanded',String($('library').classList.contains('open')));$('rightToggle').setAttribute('aria-expanded',String($('plan').classList.contains('open')));}
+ $('focusView').textContent=panelLayout.left&&panelLayout.right?'기본 화면으로':'협의 넓게 보기';
+ localStorage.setItem('cbi-panel-layout',JSON.stringify(panelLayout));
+}
+function revealPanel(side){panelLayout[side]=false;if(matchMedia('(max-width:940px)').matches)$(side==='left'?'library':'plan').classList.add('open');applyPanels();}
+function jumpToTurn(number,reply=false){
+ const selector=reply?'[data-reply="'+number+'"]':'[data-turn="'+number+'"]';
+ const target=$('timeline').querySelector(selector);if(target){target.scrollIntoView({block:'start',behavior:'auto'});$('historySelect').value=String(number);}
+}
+function captureTimeline(timeline,name){return {sameUnit:timeline.dataset.unit===name,top:timeline.scrollTop,atBottom:timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<80};}
+function restoreTimeline(timeline,state,name){timeline.dataset.unit=name;timeline.scrollTop=state.sameUnit?(state.atBottom?timeline.scrollHeight:state.top):0;}
 function render(){
+  const timeline=$('timeline'),scrollState=captureTimeline(timeline,unit?.name||'');
   $('units').replaceChildren(...index.units.map(name=>{const b=button(name,run(async()=>{await reload(name);$('preview').replaceChildren();status('');$('library').classList.remove('open');}));if(name===unit?.name)b.className='active';return b;}));
   if(!index.units.length)$('units').append(empty('등록된 단원이 없습니다.'));
   $('current').textContent=unit?.name||'단원 선택';$('meta').textContent=unit?[unit.meta.subject,unit.meta.grade].join(' · '):'개념기반 탐구수업';
@@ -320,9 +348,12 @@ function render(){
       el('p',unit?'교육과정 근거를 확인하고 가지고 계신 자료를 더해 주세요. 자료가 부족하면 확인이 필요한 부분부터 함께 살펴볼 수 있습니다.':'단원을 만들면 자료와 협의 기록, 교사가 확정한 설계안을 함께 보관할 수 있습니다.'));
     if(unit){const starts=el('div',null,'start-actions');starts.append(button('① 교육과정 근거 찾기',run(()=>action('evidence'))),button('② 내 자료 등록하기',()=>$('add').click()),button('③ 교육과정 분석 협의 준비',()=>prepareStage('analysis')));box.append(starts,empty('권장 시작 순서입니다. 필요한 설계 항목으로 언제든 이동할 수 있습니다. 자료 조회·등록과 요청 준비는 AI 생성 횟수를 사용하지 않습니다.'));}else box.append(button('＋ 새 단원 만들기',()=>metaForm(true)));$('timeline').append(box);
   }
-  for(const t of unit?.turns||[]){
+  $('historySelect').replaceChildren(new Option('이전 협의 선택',''),...(unit?.turns||[]).map((t,i)=>new Option((i+1)+'회 · '+t.request.replace(/\s+/g,' ').slice(0,55),String(i+1))));
+  document.querySelector('main').classList.toggle('has-conversation',Boolean(unit?.turns.length));
+  for(const [turnIndex,t] of (unit?.turns||[]).entries()){
     const teacher=el('article',null,'turn teacher');teacher.append(el('h3','교사의 요청'),el('p',t.request));
     const reply=el('article',null,'turn');reply.append(el('h3',t.mode==='mock'?'에이전트 협의 의견 · 무료 모의 응답':'에이전트 협의 의견'),markdown(t.answer));
+    teacher.dataset.turn=String(turnIndex+1);reply.dataset.reply=String(turnIndex+1);
     if(t.stage==='analysis')reply.append(button('분석 기록에 정리',()=>basisEditor('analysis',t.answer)));
     if(t.receipt)reply.append(el('div','실제 처리 결과\n'+t.receipt,'receipt'));$('timeline').append(teacher,reply);
   }
@@ -381,6 +412,8 @@ function render(){
   for(const n of unit?.notes||[])$('notes').append(el('p',n.text));
   if(!$('notes').children.length)$('notes').append(empty('저장한 메모가 없습니다.'));
   lock(working);
+  restoreTimeline(timeline,scrollState,unit?.name||'');
+  applyPanels();
 }
 $('new').onclick=()=>metaForm(true);
 $('request').oninput=()=>{if(unit)sessionStorage.setItem(draftKey(),$('request').value);};
@@ -414,14 +447,19 @@ $('send').onclick=run(async()=>{
   if(index.storage&&!index.storage.synced)throw Error('먼저 Supabase 저장 연결을 복구해 주세요. 새 AI 요청을 전송하지 않았습니다.');
   if(index.cloud&&!index.paid)throw Error('상단의 실제 에이전트 연결에서 체험 접근 코드를 입력해 주세요.');
   if(mode==='live'&&!confirm('현재 단원 자료와 요청을 외부 AI로 보내 답변을 생성할까요? 실제 AI 요청 횟수를 사용합니다. 이용자에게 별도 결제를 요구하지 않습니다.'))return;
-  await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});guidedStage=null;sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();$('timeline').scrollTop=$('timeline').scrollHeight;
+  await action('talk',{...request(),mode,approved:mode==='live',token:crypto.randomUUID()});guidedStage=null;sessionStorage.removeItem(draftKey());$('request').value='';$('preview').replaceChildren();
 });
-$('designCheck').onclick=run(designCheck);
+$('designCheck').onclick=run(()=>designCheck('issues'));
+$('designFlow').onclick=run(()=>designCheck('flow'));
 $('download').onclick=run(async()=>{const check=await api('design-check?unit='+encodeURIComponent(unit.name));modal('설계안 내보내기',box=>{
-  box.append(empty(check.note),el('p','무료 구조 점검 · 확인할 사항 '+check.issues.length+'개 · 미확정 후보 '+check.pending.length+'개'),button('전체 흐름과 점검 상세 보기',()=>{$('dialog').close();showDesignCheck(check);}));
+  box.append(empty(check.note),el('p','무료 구조 점검 · 확인할 사항 '+check.issues.length+'개 · 미확정 후보 '+check.pending.length+'개'),button('전체 설계 흐름 보기',()=>{$('dialog').close();showDesignCheck(check,'flow');}),button('확인할 사항 보기',()=>{$('dialog').close();showDesignCheck(check,'issues');}));
   field(box,'다운로드할 문서','kind','final',[['final','교사용 최종안 · Markdown'],['record','전체 협의 기록 · Markdown'],['audit','기술 감사 자료 · JSON']]);box.append(empty('전체 기록과 감사 자료에는 교사 자료와 사적인 대화가 포함됩니다.'));
 },async d=>{if(d.kind==='final'&&check.issues.length&&!confirm('구조 점검에서 확인할 사항 '+check.issues.length+'개가 있습니다. 미확정 후보는 본문에서 제외하고 현재 확정안만 다운로드할까요?'))throw Error('다운로드를 취소했습니다. 점검 결과를 먼저 확인하세요.');const r=await action('export',d);const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([r.content],{type:'text/plain;charset=utf-8'}));link.download=r.filename;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);},'다운로드');});
-$('leftToggle').onclick=()=>{$('plan').classList.remove('open');$('library').classList.toggle('open');};
-$('rightToggle').onclick=()=>{$('library').classList.remove('open');$('plan').classList.toggle('open');};
+$('leftToggle').onclick=()=>{if(matchMedia('(max-width:940px)').matches){$('plan').classList.remove('open');$('library').classList.toggle('open');}else panelLayout.left=!panelLayout.left;applyPanels();};
+$('rightToggle').onclick=()=>{if(matchMedia('(max-width:940px)').matches){$('library').classList.remove('open');$('plan').classList.toggle('open');}else panelLayout.right=!panelLayout.right;applyPanels();};
+$('focusView').onclick=()=>{const reset=panelLayout.left&&panelLayout.right;panelLayout.left=panelLayout.right=!reset;$('library').classList.remove('open');$('plan').classList.remove('open');applyPanels();};
+$('expandInput').onclick=()=>{const expanded=document.querySelector('.composer').classList.toggle('expanded');$('expandInput').textContent=expanded?'입력창 줄이기':'입력창 넓게 쓰기';$('expandInput').setAttribute('aria-expanded',String(expanded));$('request').focus();};
+$('latestTurn').onclick=()=>jumpToTurn(unit?.turns.length,true);
+$('historySelect').onchange=()=>{if($('historySelect').value)jumpToTurn(Number($('historySelect').value));};
 reload(localStorage.getItem('cbi-web-unit')).catch(e=>status(e.message));
 
