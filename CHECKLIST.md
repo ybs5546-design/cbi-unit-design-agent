@@ -60,6 +60,14 @@
 - 무료 회귀시험 140개 통과, 실제 유료 API 호출 0회. 높이 720px에서 협의 289px, 540px에서 230px을 확인했다. [39번 보고서](docs/04_웹앱_및_배포/39_협의기록_가시성_및_별도작성창_개선.md), [시작 화면](screenshots/conversation-height-2026-12-06/05-local-start-confirmed.jpg), [별도 작성 창](screenshots/conversation-height-2026-12-06/06-local-editor-confirmed.jpg).
 - 실제 공개 배포에서도 높이 678px에서 협의 기록 230px과 [새 시작 화면](screenshots/conversation-height-2026-12-06/07-public-start.jpg), [별도 작성 창](screenshots/conversation-height-2026-12-06/08-public-writing-dialog.jpg)을 확인했다. 기존 시험용 단원에서 열기·취소만 수행했다.
 
+## 2026-12-07 기능을 유지한 시각 정리
+
+| 축 | 항목 | AI가 처음 준 것 | 내가 바꾼 것 | 바꾼 이유 |
+|---|---|---|---|---|
+| 디자인 | 버튼·카드·상태 표시 통일 | 기능을 추가하면서 보조 버튼·카드 간격·상태 배지 표현이 조금씩 달랐다. | 기능·버튼명·배치를 유지하고 CSS로 강조 수준, 높이·여백·테두리, 카드 배경과 안내 대비를 정리했다. | 익숙한 사용 흐름을 바꾸지 않고 중요한 행동과 읽을 내용을 더 분명하게 보이게 했다. |
+
+- 기존 무료 회귀시험 140개 통과, 실제 유료 API 호출 0회. [40번 보고서](docs/04_웹앱_및_배포/40_기능유지_디자인_시각정리.md), [동일 모의 단원 변경 전](screenshots/visual-polish-2026-12-07/01-before-local.jpg), [변경 후](screenshots/visual-polish-2026-12-07/04-after-final-local.jpg).
+
 ## 확인 방법
 
 - 첫 화면 두 제목은 [수정 전](screenshots/pages-live-2026-12-05T02-18-14-714Z/01-desktop-empty.png)과 [수정 후](screenshots/pages-live-2026-12-05T02-25-32-973Z/01-desktop-empty.png)에서 비교할 수 있다.

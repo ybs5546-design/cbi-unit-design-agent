@@ -82,3 +82,56 @@ dialog.writing .request-editor { min-height:40dvh; max-height:55dvh; resize:vert
  .workspace>.library,.workspace>.plan { max-height:calc(100dvh - 68px); position:sticky; top:0; }
 }
 @media(max-width:940px){ .workspace>.library.open,.workspace>.plan.open { position:fixed; top:68px; bottom:0; max-height:calc(100dvh - 68px); } }
+/* Visual polish only: existing controls, text and interaction order are unchanged. */
+:root { --line:#d9e0d7; --paper:#fbfcf8; --muted:#526557; }
+button,select,input,textarea { line-height:1.4; }
+button { min-height:32px; padding:6px 10px; border-radius:8px; font-weight:600; background:#fff; transition:background-color .12s,border-color .12s; }
+button:hover { background:#edf3e9; border-color:#9fb49f; }
+button:disabled { opacity:.58; }
+button.primary { background:var(--green); border-color:var(--green); color:#fff; }
+button.primary:hover { background:#183f30; border-color:#183f30; }
+select,input,textarea { border-color:#b9c8b9; border-radius:8px; }
+header { border-bottom-color:var(--line); background:#fff; }
+.heading h1 { font-weight:750; }
+.heading .context,.heading small,.muted,#scopeHint,#usageHint { color:var(--muted); }
+.heading .context { font-size:12px; }
+.workspaceTools,.historyTools { background:#f5f7f1; gap:8px; }
+.workspaceTools button { background:transparent; border-color:transparent; }
+.workspaceTools button:hover { background:#e8efe3; border-color:#c9d7c4; }
+.historyTools select { background:#fff; padding:6px 9px; min-height:32px; }
+.stageGuide { gap:6px 8px; }
+.stageGuide label,.scopeLabel { font-size:12px; color:#405446; }
+.stageGuide select,.stageGuide button,.inputHeading button { min-height:32px; padding:6px 8px; }
+.requestHelp { font-size:12px; color:var(--muted); }
+.composer { background:#f4f6ee; border-top-color:#ccd8c8; }
+.composer .inputHeading { margin-top:3px; }
+.composer textarea { background:#fff; border-color:#afc2af; }
+.composer .actions { gap:8px; margin-top:2px; }
+.composer .primary { margin-left:auto; }
+.empty { background:#eef3e5; border:1px solid #d6e2cc; border-radius:12px; padding:16px; }
+.empty h2 { color:#244b35; line-height:1.4; }
+.empty p { color:#4d6152; font-size:13px; }
+.start-actions { gap:8px; }
+.start-actions button { background:#fff; border-color:#c7d7bd; font-size:13px; }
+.turn,.candidate { border-radius:12px; padding:16px; margin-bottom:16px; }
+.turn { background:#fff; }
+.turn.teacher { background:#eef4e9; border-color:#d3dfcd; }
+.turn h3,.candidate h3 { color:#32563f; font-size:13px; font-weight:700; }
+.candidate { background:#fffaf0; border-color:#e2d7b9; }
+.candidate button { margin:5px 5px 0 0; }
+.receipt { margin-top:12px; padding:5px 0 5px 10px; border-color:#a6bc9e; }
+.plan { background:#f3f5ed; }
+.plan details { padding:12px 0; }
+.plan details>summary { display:flex; align-items:flex-start; gap:6px; line-height:1.55; list-style:none; word-break:keep-all; overflow-wrap:normal; }
+.plan details>summary::-webkit-details-marker { display:none; }
+.plan details>summary::before { content:'▸'; flex-shrink:0; color:#4d7055; }
+.plan details[open]>summary::before { content:'▾'; }
+.plan summary small { float:none; margin-left:auto; flex-shrink:0; max-width:48%; word-break:keep-all; overflow-wrap:normal; }
+.state-badge { border-radius:6px; padding:2px 6px; font-size:12px; line-height:1.5; font-weight:500; }
+.state-badge.confirmed { background:#e4efdf; color:#294e32; border-color:#c6d9bf; }
+.state-badge.pending { background:#fff0c9; color:#674700; border-color:#e7d295; }
+.state-badge.neutral { background:#edf0e8; color:#586457; border-color:#dce2d6; }
+.reviewTools,.concept-actions { gap:7px; }
+dialog { border-radius:14px; border-color:#cbd7c5; box-shadow:0 14px 50px #183b2429; }
+dialog .sect { margin-bottom:8px; }
+@media(prefers-reduced-motion:reduce){button{transition:none;}}
