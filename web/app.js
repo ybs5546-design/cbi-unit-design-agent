@@ -5,7 +5,7 @@ const button=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=f
 const pre=text=>el('pre',typeof text==='string'?text:JSON.stringify(text,null,2));
 const empty=text=>el('p',text,'muted');
 let index={},unit=null,working=false,version='1.1',mode='mock',formAction=null,guidedStage=null;
-const groups=[['교육과정 분석','analysis',null],['핵심 아이디어','curriculumCore',null],['단원 핵심 아이디어','핵심아이디어',/^(?:단원)?핵심아이디어$/],['개념렌즈와 관련 개념','concepts',/^(?:개념렌즈|렌즈|관련개념)$/],['일반화','G',/^G\d+$/],['탐구질문','Q',/^Q\d+$/],['평가','E',/^E\d+$/],['차시별 수업','L',/^L\d+$/]];
+const groups=[['교육과정 분석','analysis',null],['교육과정 핵심 아이디어','curriculumCore',null],['단원 핵심 아이디어','핵심아이디어',/^(?:단원)?핵심아이디어$/],['개념렌즈와 관련 개념','concepts',/^(?:개념렌즈|렌즈|관련개념)$/],['일반화','G',/^G\d+$/],['탐구질문','Q',/^Q\d+$/],['평가','E',/^E\d+$/],['차시별 수업','L',/^L\d+$/]];
 const stagePrompts={
   whole:'현재 단원 전체의 교육과정 근거, 목표 이해, 일반화, 탐구질문, 평가와 차시별 수업 사이의 정합성을 검토해 줘. 확인된 근거와 추가 확인이 필요한 부분을 구분하고, 이번에는 진단에 집중해 줘.',
   analysis:'먼저 이 단원의 교육과정을 분석해 줘. 확인된 교육과정과 교사 제공 자료를 근거로 성취기준, 필요한 지식·이해와 과정·기능 및 가치·태도, 교과·영역 핵심 아이디어의 연결을 살펴보고 단원이 어떤 흐름으로 전개되면 좋을지 이유와 함께 제안해 줘. 자료에 없는 내용은 공식 원문처럼 만들지 말고 추가 자료가 필요한 부분을 알려 줘. 설계 문장을 확정하지 말고 협의할 분석안을 제시해 줘.',
@@ -41,7 +41,7 @@ function prepareStage(key){
   syncScope(key,sameStage?selectedTarget:target);
   $('request').value=stagePrompts[key];sessionStorage.setItem(draftKey(),$('request').value);
   $('plan').classList.remove('open');$('request').focus();
-  status('요청문을 준비했습니다. 자유롭게 수정하고 무료 미리보기로 확인하세요.');
+  status('질문 초안을 입력했습니다. 자유롭게 수정하고 보낼 자료·범위를 확인하세요. 아직 AI를 호출하지 않았습니다.');
   return true;
 }
 const conceptRequests={
@@ -305,10 +305,12 @@ function showDesignCheck(result,view='issues'){
   box.append(empty(result.note),empty('아래 개수는 교육적 오류 개수가 아닙니다. 저장 상태·연결 기록·준비 확인을 구분한 목록입니다.'));
   box.append(el('h3','확정 '+result.confirmed.length+'개 · 미확정 후보 '+result.pending.length+'개'));
   for(const p of result.excluded)box.append(empty('확정되지 않은 과거 후보 · #'+p.id+' '+p.key+' · '+p.status+' · 번호의 공백 자체는 오류가 아닙니다.'));
-  if(!result.issues.length)box.append(empty('규칙에서 발견한 경고가 없습니다. 교육적 정합성 확인 완료라는 뜻은 아닙니다.'));
+  const noConfirmed=result.confirmed.length===0;
+  if(noConfirmed)box.append(el('h3','아직 점검할 확정 설계안이 없습니다.'),empty('설계 요소를 작성·확정하면 저장된 연결 관계와 미확정 항목 참조를 확인할 수 있습니다. 미확정 후보와 자료에 관한 확인 사항은 아래에 별도로 표시합니다.'));
+  else if(!result.issues.length)box.append(empty('규칙에서 발견한 경고가 없습니다. 교육적 정합성 확인 완료라는 뜻은 아닙니다.'));
   for(const category of ['설계 상태','연결 정보','자료 및 수업 준비']){
   const issues=result.issues.filter(i=>issueGroup(i)===category);box.append(el('h3',category+' · '+issues.length+'개'));
-  if(!issues.length)box.append(empty('규칙에서 확인할 사항이 발견되지 않았습니다.'));
+  if(!issues.length)box.append(empty(noConfirmed?'현재 저장 내용에서 표시할 확인 사항이 없습니다. 확정 설계안 점검 전입니다.':'규칙에서 확인할 사항이 발견되지 않았습니다.'));
   for(const issue of issues){const item=el('div');item.append(el('p','['+issue.kind+'] '+issue.key+' · '+issue.message));
    const section=checkSection(issue.key);
    item.append(button('해당 항목 보기',()=>{$('dialog').close();revealPanel('right');const target=document.querySelector('#items details[data-section="'+section+'"]');if(target){target.open=true;target.scrollIntoView({block:'nearest'});}}));
@@ -390,7 +392,7 @@ function render(){
     if(!rx){
       const d=el('details'),record=unit?.sources.find(s=>s.designSection===key);
       d.dataset.section=key;
-      const sm=el('summary',label);sm.append(el('small',record?'기록됨':'아직 등록하지 않음','state-badge '+(record?'confirmed':'neutral')));d.append(sm);
+      const sm=el('summary',label);sm.append(el('small',record?'기록됨':'등록 전','state-badge '+(record?'confirmed':'neutral')));d.append(sm);
       d.append(empty(key==='analysis'?'교육과정과 단원 전개 방향에 대한 분석·해석':'교육과정의 교과·영역 핵심 아이디어 원문 · 단원 핵심 아이디어와 구분'));
       if(record){d.append(el('p',record.text),empty(record.kind));if(record.sourceRef)d.append(empty('출처 · '+record.sourceRef));}
       if(unit){
@@ -403,7 +405,7 @@ function render(){
     const d=el('details'),sm=el('summary',label),rows=Object.entries(unit?.items||{}).filter(([k])=>rx.test(k)).sort(([a],[b])=>Number(a.match(/\d+$/)?.[0]||0)-Number(b.match(/\d+$/)?.[0]||0));
     d.dataset.section=key;
     const count=(unit?.proposals||[]).filter(p=>rx.test(p.key)&&['검토 중','보류'].includes(p.status)).length;
-    sm.append(el('small',(rows.length?'교사 확정 '+rows.length:'아직 작성하지 않음')+(count?' · 검토할 제안 '+count:''),'state-badge '+(count?'pending':rows.length?'confirmed':'neutral')));d.append(sm);
+    sm.append(el('small',(rows.length?'확정 '+rows.length+'개':count?'':'작성 전')+(count?(rows.length?' · ':'')+'검토 중 '+count+'개':''),'state-badge '+(count?'pending':rows.length?'confirmed':'neutral')));d.append(sm);
     for(const [k,v] of rows){
       const row=key==='L'?el('details'):el('div');
       if(key==='L')row.append(el('summary',k+' · '+(v.details?.차시범위||'차시 범위 미기록')+' · '+v.text));else row.append(el('p',k+' · '+v.text));
