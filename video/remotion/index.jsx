@@ -20,25 +20,25 @@ const scenes = [
 
 function Scene({scene, index}) {
   const frame = useCurrentFrame();
-  const progress = interpolate(frame, [0, 16], [0, 1], {extrapolateRight: 'clamp'});
+  const progress = interpolate(frame, [0, 10], [0, 1], {extrapolateRight: 'clamp'});
   const dark = !scene.image;
   const accent = dark ? mint : '#446b51';
   const entrance = {opacity: progress, transform: `translateY(${(1-progress)*15}px)`};
-  return <AbsoluteFill style={{background: dark ? ink : paper, color: dark ? paper : ink,
-    fontFamily: '"Malgun Gothic", sans-serif', padding: '40px 62px', boxSizing: 'border-box'}}>
+  return <AbsoluteFill style={{opacity: index ? progress : 1, background: dark ? ink : paper, color: dark ? paper : ink,
+    fontFamily: '"Malgun Gothic", sans-serif', padding: dark ? '40px 62px' : '23px 38px', boxSizing: 'border-box'}}>
     <div style={{display:'flex', justifyContent:'space-between', borderBottom:'1px solid '+accent, paddingBottom:18, fontSize:23}}>
       <b>탐구 설계실</b><span style={{color:accent}}>개념기반 탐구수업</span>
     </div>
-    <div style={{display:'flex', flex:1, alignItems:'center', gap:38, ...entrance}}>
-      <div style={{width:dark ? '100%' : '44%'}}>
+    <div style={{display:'flex', flex:1, alignItems:'center', gap:26, ...(dark ? entrance : {})}}>
+      <div style={{width:dark ? '100%' : '30%'}}>
         <b style={{fontSize:24,color:accent}}>{scene.tag}</b>
-        <div style={{fontSize:dark ? 80 : 57, fontWeight:800, lineHeight:1.22, letterSpacing:-3, whiteSpace:'pre-line', margin:'23px 0 29px'}}>{scene.title}</div>
-        <div style={{fontSize:dark ? 31 : 26, lineHeight:1.65, wordBreak:'keep-all', maxWidth:dark ? 1000 : 465}}>{scene.body}</div>
+        <div style={{fontSize:dark ? 80 : 43, fontWeight:800, lineHeight:1.22, letterSpacing:-3, whiteSpace:'pre-line', margin:'23px 0 29px'}}>{scene.title}</div>
+        <div style={{fontSize:dark ? 31 : 23, lineHeight:1.65, wordBreak:'keep-all', maxWidth:dark ? 1000 : 465}}>{scene.body}</div>
       </div>
       {scene.image && <div style={{flex:1,minWidth:0}}>
-        <div style={{height:452, overflow:'hidden', background:'#e4e8dd', borderRadius:12, display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <div style={{height:540, overflow:'hidden', background:'#e4e8dd', borderRadius:12, display:'flex',alignItems:'center',justifyContent:'center'}}>
           <Img src={scene.image} style={{width:'100%',height:'100%',objectFit:'contain',
-            transform:`scale(${1 + Math.min(frame/(fps*scene.seconds),1)*(scene.wide ? 0.12 : 0.03)})`}}/>
+            transform:`scale(${(scene.wide ? 1.13 : 1.16) + Math.min(frame/(fps*scene.seconds),1)*(scene.wide ? 0.035 : 0.025)})`}}/>
         </div>
         <div style={{color:accent,fontSize:19,marginTop:12}}>{scene.label}</div>
       </div>}
@@ -51,7 +51,7 @@ function Trailer() {
   let from = 0;
   return scenes.map((scene,index) => {
     const duration = scene.seconds*fps;
-    const sequence = <Sequence key={scene.tag} from={from} durationInFrames={duration}>
+    const sequence = <Sequence key={scene.tag} from={from} durationInFrames={duration + (index < scenes.length - 1 ? 10 : 0)}>
       <Scene scene={scene} index={index}/>
     </Sequence>;
     from += duration;
