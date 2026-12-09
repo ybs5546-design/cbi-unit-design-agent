@@ -66,11 +66,14 @@ SCENES = [
 CUES = [
     ("opening", 2.1, 7.3, 1.0), ("line-1", 8, 21.7, .94),
     ("expanded-1", 22.7, 40, .93), ("line-4", 40.7, 56.5, .93),
-    ("expanded-2", 57.5, 74.5, .90), ("line-3", 75.1, 89.8, .94),
+    ("expanded-2", 57.5, 71.30, .90), ("candidate-diction", 71.55, 74.75, .92),
+    ("consultation-diction", 75.42, 79.88, .94), ("line-3", 80.12, 90.42, .94),
     ("expanded-3", 91.4, 107.6, .88), ("line-2", 108.2, 123.4, .94),
     ("expanded-4", 125.0, 143.4, .88), ("expanded-5", 144.1, 161.8, .91),
     ("closing", 162.5, 172.0, .96),
 ]
+
+TRIMS = {"expanded-2": (0, 12.10), "line-3": (3.60, None)}
 
 
 def mix(silent, output):
@@ -81,9 +84,13 @@ def mix(silent, output):
         path = VIDEO / "process-audio" / (name + ".wav")
         with wave.open(str(path)) as wav:
             duration = wav.getnframes() / wav.getframerate()
+        trim_start, trim_end = TRIMS.get(name, (0, None))
+        trim_end = duration if trim_end is None else trim_end
+        duration = trim_end - trim_start
         speed = max(tempo, duration / (end - start - .18))
         pitch = 1 if name == "opening" else .924
-        filters = (f"rubberband=pitch={pitch}:tempo={speed}:formant=preserved,"
+        filters = (f"atrim=start={trim_start}:end={trim_end},asetpts=PTS-STARTPTS,"
+                   f"rubberband=pitch={pitch}:tempo={speed}:formant=preserved,"
                    "loudnorm=I=-18:TP=-2:LRA=9,afade=t=in:d=0.025,"
                    "areverse,afade=t=in:d=0.075,areverse")
         pcm = subprocess.check_output([ff, "-v", "error", "-i", str(path), "-af", filters,
@@ -110,4 +117,4 @@ if __name__ == "__main__":
     if args.stage in {"picture", "both"}:
         render(picture, "탐구 설계실 · 개발 과정", SCENES, None)
     if args.stage in {"audio", "both"}:
-        mix(picture, VIDEO / "process-expanded-v2.mp4")
+        mix(picture, VIDEO / "process-expanded-v3.mp4")

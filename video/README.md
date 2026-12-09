@@ -6,7 +6,7 @@
 
 저장소 루트에서 `python -m pip install -r video/requirements.txt`를 실행한 뒤 `python video/process_expanded.py --stage picture`로 화면을 생성한다. 모든 비교 장면은 저장소의 캡처를 사용한다.
 
-음성까지 재현하려면 로컬 `video/process-audio/`에 `opening.wav`, `line-1.wav`부터 `line-4.wav`까지, `expanded-1.wav`부터 `expanded-5.wav`까지, `closing.wav`를 준비하고 `python video/process_expanded.py --stage audio`를 실행한다. 필요한 파일명과 배치 시각은 제작 코드의 `CUES`에 있다.
+음성까지 재현하려면 로컬 `video/process-audio/`에 `opening.wav`, `line-1.wav`부터 `line-4.wav`까지, `expanded-1.wav`부터 `expanded-5.wav`까지, `closing.wav`, `candidate-diction.wav`, `consultation-diction.wav`를 준비하고 `python video/process_expanded.py --stage audio`를 실행한다. 필요한 파일명과 배치 시각은 제작 코드의 `CUES`에 있다.
 
 ## 트레일러
 
